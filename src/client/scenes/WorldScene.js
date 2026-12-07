@@ -12,7 +12,7 @@ import { randomSeed } from '../../shared/random.js';
 import { codeToFacing } from '../../shared/protocol.js';
 import { Terrain } from '../../shared/terrain.js';
 import { ChunkRenderer } from '../world/ChunkRenderer.js';
-import { createCharacterTextures, charTextureKey } from '../player/characterTextures.js';
+import { createCharacterTextures, charTextureKey, CHAR_ORIGIN_Y } from '../player/characterTextures.js';
 import { RemotePlayers } from '../player/RemotePlayers.js';
 import { NetClient } from '../net/NetClient.js';
 import { createInventory, unpackInventory } from '../../shared/inventory.js';
@@ -118,7 +118,7 @@ export class WorldScene extends Phaser.Scene {
     this.currentTexture = charTextureKey(this.playerId, info.facing, 0);
 
     if (!this.player) {
-      this.player = this.add.sprite(info.x, info.y, this.currentTexture).setOrigin(0.5, 15 / 16);
+      this.player = this.add.sprite(info.x, info.y, this.currentTexture).setOrigin(0.5, CHAR_ORIGIN_Y);
       const cam = this.cameras.main;
       cam.setBounds(0, 0, WORLD_PX, WORLD_PX);
       cam.startFollow(this.player, true);

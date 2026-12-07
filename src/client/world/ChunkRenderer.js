@@ -1,17 +1,23 @@
 // プレイヤーの周りのチャンクだけを読み込み、離れたら破棄する
 // 広大なマップでもメモリと処理を一定に保つための仕組み。
 // オンライン化した後も「近くのチャンクだけ受け取る」設計にそのままつながる。
+//
+// 1つのチャンク = 地面の絵1枚 ＋ その上に立つ物（木・岩・茂み・旗）のスプライト
 
-import { CHUNK_PX, CHUNK_TILES, WORLD_CHUNKS, CHUNK_LOAD_RADIUS } from '../../shared/constants.js';
+import { CHUNK_PX, CHUNK_TILES, WORLD_CHUNKS, CHUNK_LOAD_RADIUS, TILE_SIZE } from '../../shared/constants.js';
 import { paintChunk } from './groundPainter.js';
+import { ensureObjectTextures, objectFor } from './objectArt.js';
+
+const GROUND_DEPTH = -100000;
 
 export class ChunkRenderer {
   constructor(scene, terrain) {
     this.scene = scene;
     this.terrain = terrain;
     this.seed = terrain.seed;
-    this.loaded = new Map(); // key -> image
+    this.loaded = new Map(); // key -> {image, objects: Map<"tx,ty", sprite>}
     this.lastCenter = null;
+    ensureObjectTextures(scene);
   }
 
   /** ワールド座標(px)を中心に、必要なチャンクを読み込む */
@@ -32,46 +38,72 @@ export class ChunkRenderer {
       }
     }
     // 1チャンク分の余裕を持たせて破棄（境目を往復したときの読み直しを防ぐ）
-    for (const [key, image] of this.loaded) {
+    for (const key of [...this.loaded.keys()]) {
       const [x, y] = key.split('-').slice(1).map(Number);
-      if (Math.abs(x - cx) > R + 1 || Math.abs(y - cy) > R + 1) {
-        image.destroy();
-        this.scene.textures.remove(key);
-        this.loaded.delete(key);
-      }
+      if (Math.abs(x - cx) > R + 1 || Math.abs(y - cy) > R + 1) this.unload(key);
     }
   }
 
   load(x, y) {
     const key = chunkKey(x, y);
-    if (this.scene.textures.exists(key)) this.scene.textures.remove(key);
-    this.scene.textures.addCanvas(key, paintChunk(x, y, this.terrain));
-    const image = this.scene.add.image(x * CHUNK_PX, y * CHUNK_PX, key)
-      .setOrigin(0, 0)
-      .setDepth(-100000);
-    this.loaded.set(key, image);
+    const image = this.paintGround(x, y);
+    const objects = new Map();
+    for (let ly = 0; ly < CHUNK_TILES; ly++) {
+      for (let lx = 0; lx < CHUNK_TILES; lx++) {
+        const tx = x * CHUNK_TILES + lx;
+        const ty = y * CHUNK_TILES + ly;
+        const sprite = this.makeObject(tx, ty);
+        if (sprite) objects.set(tx + ',' + ty, sprite);
+      }
+    }
+    this.loaded.set(key, { image, objects });
   }
 
-  /** マスが変わったとき、そのマスを含むチャンクを描き直す */
+  paintGround(x, y) {
+    const key = chunkKey(x, y);
+    if (this.scene.textures.exists(key)) this.scene.textures.remove(key);
+    this.scene.textures.addCanvas(key, paintChunk(x, y, this.terrain));
+    return this.scene.add.image(x * CHUNK_PX, y * CHUNK_PX, key).setOrigin(0, 0).setDepth(GROUND_DEPTH);
+  }
+
+  /** マスに立つ物のスプライト（足元の位置で前後を決める） */
+  makeObject(tx, ty) {
+    const obj = objectFor(this.terrain.tileAt(tx, ty), tx, ty, this.seed);
+    if (!obj) return null;
+    const baseY = ty * TILE_SIZE + TILE_SIZE - 2;
+    return this.scene.add.image(tx * TILE_SIZE + TILE_SIZE / 2, baseY, obj.key)
+      .setOrigin(0.5, obj.originY)
+      .setDepth(baseY);
+  }
+
+  unload(key) {
+    const c = this.loaded.get(key);
+    if (!c) return;
+    c.image.destroy();
+    for (const s of c.objects.values()) s.destroy();
+    this.scene.textures.remove(key);
+    this.loaded.delete(key);
+  }
+
+  /** マスが変わったとき：地面を描き直し、そのマスの物を置き直す */
   refreshTile(tx, ty) {
     const x = Math.floor(tx / CHUNK_TILES);
     const y = Math.floor(ty / CHUNK_TILES);
-    const key = chunkKey(x, y);
-    const image = this.loaded.get(key);
-    if (!image) return; // 読み込んでいないチャンクは、次に読み込むときに新しい地形で描かれる
-    image.destroy();
-    this.scene.textures.remove(key);
-    this.loaded.delete(key);
-    this.load(x, y);
+    const c = this.loaded.get(chunkKey(x, y));
+    if (!c) return; // 読み込んでいないチャンクは、次に読み込むときに新しい地形で描かれる
+    c.image.destroy();
+    c.image = this.paintGround(x, y);
+    const k = tx + ',' + ty;
+    const old = c.objects.get(k);
+    if (old) old.destroy();
+    c.objects.delete(k);
+    const sprite = this.makeObject(tx, ty);
+    if (sprite) c.objects.set(k, sprite);
   }
 
   /** すべてのチャンクを破棄する（ワールドが変わったとき用） */
   destroy() {
-    for (const [key, image] of this.loaded) {
-      image.destroy();
-      this.scene.textures.remove(key);
-    }
-    this.loaded.clear();
+    for (const key of [...this.loaded.keys()]) this.unload(key);
     this.lastCenter = null;
   }
 

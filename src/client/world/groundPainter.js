@@ -5,7 +5,6 @@ import { TILE_SIZE, CHUNK_TILES, CHUNK_PX } from '../../shared/constants.js';
 import { rand01, valueNoise } from '../../shared/random.js';
 import { T } from '../../shared/terrain.js';
 
-const GRASS = ['#55903f', '#5b9744', '#619d48', '#67a34d'];
 const FLOWERS = ['#f2e7a0', '#f4f4f4', '#e79bb4', '#a9c4f2'];
 const C = {
   grassDark: '#3f7431', grassLight: '#86c06a',
@@ -22,6 +21,14 @@ const C = {
 
 const isWater = (t) => t === T.DEEP_SEA || t === T.SEA || t === T.RIVER;
 
+// 草と森の地面は、1ドットずつ色を混ぜて（ディザ）なめらかな質感にする
+const GRASS_RGB = ['#4f8a3b', '#57943f', '#5f9d45', '#68a74c', '#73b155'].map(hexToRgb);
+const FOREST_RGB = ['#3a7031', '#407835', '#47813a', '#4f8a3e'].map(hexToRgb);
+const isGrassLike = (t) => t === T.GRASS || t === T.BUSH;
+const isForestLike = (t) => t === T.FOREST || t === T.TREE;
+// 草が少しはみ出して、境目を自然にする地面
+const SOFT_EDGE = new Set([T.SAND, T.ROCKY, T.BOULDER, T.PLAZA, T.BEACON, T.FOREST, T.TREE]);
+
 /** 1チャンク分の地形を描いた canvas を返す */
 export function paintChunk(chunkX, chunkY, terrain) {
   const canvas = document.createElement('canvas');
@@ -31,6 +38,10 @@ export function paintChunk(chunkX, chunkY, terrain) {
   ctx.imageSmoothingEnabled = false;
   const data = terrain.chunk(chunkX, chunkY);
 
+  // 1) 草と森の地面（ドット単位）
+  paintSoftGround(ctx, chunkX, chunkY, data, terrain.seed);
+
+  // 2) それ以外の地形と、草・森の上の細かい模様
   for (let ly = 0; ly < CHUNK_TILES; ly++) {
     for (let lx = 0; lx < CHUNK_TILES; lx++) {
       const tx = chunkX * CHUNK_TILES + lx;
@@ -42,7 +53,91 @@ export function paintChunk(chunkX, chunkY, terrain) {
       paintTile(p, r, data[ly * CHUNK_TILES + lx], tx, ty, terrain);
     }
   }
+
+  // 3) 草が隣の地面に少しはみ出す（境目をギザギザにする）
+  for (let ly = 0; ly < CHUNK_TILES; ly++) {
+    for (let lx = 0; lx < CHUNK_TILES; lx++) {
+      const type = data[ly * CHUNK_TILES + lx];
+      if (!SOFT_EDGE.has(type)) continue;
+      const tx = chunkX * CHUNK_TILES + lx;
+      const ty = chunkY * CHUNK_TILES + ly;
+      softenEdges(ctx, lx * TILE_SIZE, ly * TILE_SIZE, tx, ty, type, terrain);
+    }
+  }
   return canvas;
+}
+
+function paintSoftGround(ctx, chunkX, chunkY, data, seed) {
+  const img = ctx.createImageData(CHUNK_PX, CHUNK_PX);
+  const d = img.data;
+  for (let ly = 0; ly < CHUNK_TILES; ly++) {
+    for (let lx = 0; lx < CHUNK_TILES; lx++) {
+      const type = data[ly * CHUNK_TILES + lx];
+      const forest = isForestLike(type);
+      if (!forest && !isGrassLike(type)) continue;
+      const pal = forest ? FOREST_RGB : GRASS_RGB;
+      const tx = chunkX * CHUNK_TILES + lx;
+      const ty = chunkY * CHUNK_TILES + ly;
+      // マスの四隅のなめらかなノイズを、ドットごとに補間する
+      const n00 = valueNoise(tx, ty, 9, seed);
+      const n10 = valueNoise(tx + 1, ty, 9, seed);
+      const n01 = valueNoise(tx, ty + 1, 9, seed);
+      const n11 = valueNoise(tx + 1, ty + 1, 9, seed);
+      for (let y = 0; y < TILE_SIZE; y++) {
+        const fy = (y + 0.5) / TILE_SIZE;
+        for (let x = 0; x < TILE_SIZE; x++) {
+          const fx = (x + 0.5) / TILE_SIZE;
+          const n = (n00 * (1 - fx) + n10 * fx) * (1 - fy) + (n01 * (1 - fx) + n11 * fx) * fy;
+          const gx = tx * TILE_SIZE + x;
+          const gy = ty * TILE_SIZE + y;
+          const jitter = (pixelHash(gx, gy, seed) - 0.5) * 0.28;
+          const v = Math.max(0, Math.min(0.999, (n - 0.2) * 1.6 + jitter));
+          const c = pal[Math.floor(v * pal.length)];
+          const i = ((ly * TILE_SIZE + y) * CHUNK_PX + lx * TILE_SIZE + x) * 4;
+          d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = 255;
+        }
+      }
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+/** となりが草なら、その辺に草のドットを少しはみ出させる */
+function softenEdges(ctx, px, py, tx, ty, type, terrain) {
+  const seed = terrain.seed;
+  const forestHere = isForestLike(type);
+  const sides = [[0, -1], [0, 1], [-1, 0], [1, 0]];
+  for (const [dx, dy] of sides) {
+    const n = terrain.tileAt(tx + dx, ty + dy);
+    // 草 → 草以外へ。森の地面へは草が、砂や岩場へは草が入り込む
+    if (!isGrassLike(n) || (forestHere && !isGrassLike(n))) continue;
+    for (let k = 0; k < TILE_SIZE; k++) {
+      for (let depth = 0; depth < 3; depth++) {
+        const x = dx === 0 ? k : dx < 0 ? depth : TILE_SIZE - 1 - depth;
+        const y = dy === 0 ? k : dy < 0 ? depth : TILE_SIZE - 1 - depth;
+        const gx = tx * TILE_SIZE + x;
+        const gy = ty * TILE_SIZE + y;
+        const h = pixelHash(gx, gy, seed + 7);
+        if (h > [0.75, 0.45, 0.18][depth]) continue;
+        const c = GRASS_RGB[1 + Math.floor(pixelHash(gx, gy, seed + 13) * 3)];
+        ctx.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
+        ctx.fillRect(px + x, py + y, 1, 1);
+      }
+    }
+  }
+}
+
+/** ドット単位の軽い乱数（0〜1） */
+function pixelHash(x, y, seed) {
+  let h = (x * 374761393 + y * 668265263 + seed * 2246822519) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+
+function hexToRgb(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
 function paintTile(p, r, type, tx, ty, terrain) {
@@ -82,9 +177,9 @@ function paintTile(p, r, type, tx, ty, terrain) {
       paintForestFloor(p, r, ox, oy);
       break;
 
+    // 木・茂み・岩・旗は、地面の上に別の「物」として立てる（world/objectArt.js）。ここでは足元の地面だけ
     case T.TREE:
       paintForestFloor(p, r, ox, oy);
-      paintTree(p, r);
       break;
 
     case T.ROCKY:
@@ -93,12 +188,10 @@ function paintTile(p, r, type, tx, ty, terrain) {
 
     case T.BUSH:
       paintGrass(p, r, tx, ty, seed, ox, oy);
-      paintBush(p, r);
       break;
 
     case T.BOULDER:
       paintRocky(p, r, ox, oy);
-      paintBoulder(p, r);
       break;
 
     case T.MOUNTAIN: {
@@ -140,7 +233,6 @@ function paintTile(p, r, type, tx, ty, terrain) {
 
     case T.BEACON:
       paintPlaza(p, tx, ty);
-      paintBeacon(p);
       break;
 
     default:
@@ -149,10 +241,7 @@ function paintTile(p, r, type, tx, ty, terrain) {
 }
 
 function paintGrass(p, r, tx, ty, seed, ox, oy) {
-  // 広い範囲でゆるやかに色が変わる。境目はマスごとに揺らして階段状にしない
-  const jitter = (rand01(tx, ty, seed ^ 0x51ed27) - 0.5) * 0.3;
-  const n = Math.max(0, Math.min(0.999, valueNoise(tx, ty, 9, seed) + jitter));
-  p(0, 0, 16, 16, GRASS[Math.floor(n * GRASS.length)]);
+  // 地面の色は paintSoftGround で塗ってある。ここでは草の束や花だけ
   const k = r(4);
   if (k < 0.035) {
     p(ox, oy, 2, 2, FLOWERS[Math.floor(r(5) * FLOWERS.length)]);
@@ -176,63 +265,15 @@ function paintRocky(p, r, ox, oy) {
   if (r(3) < 0.3) p((ox + 9) % 14 + 1, (oy + 10) % 14 + 1, 1, 2, C.grassDark);
 }
 
-function paintBush(p, r) {
-  p(2, 13, 12, 2, 'rgba(0,0,0,0.25)');
-  p(3, 5, 10, 8, '#3f8a3a');
-  p(2, 7, 12, 5, '#3f8a3a');
-  p(4, 4, 8, 1, '#4f9c45');
-  p(3, 11, 10, 2, '#2f6d2c');
-  p(4, 5, 3, 2, '#5fae52');
-  // 木の実
-  const dots = [[4, 8], [9, 6], [7, 10], [11, 9], [6, 6]];
-  const shift = Math.floor(r(8) * 2);
-  for (const [x, y] of dots) {
-    p(x + shift, y, 2, 2, '#c93448');
-    p(x + shift, y, 1, 1, '#f39aa6');
-  }
-}
 
-function paintBoulder(p, r) {
-  const w = r(7) < 0.5 ? 0 : 1;
-  p(2, 13, 12, 2, 'rgba(0,0,0,0.28)');           // 影
-  p(4 - w, 4, 8 + w * 2, 1, C.mountLight);
-  p(3 - w, 5, 10 + w * 2, 7, '#8b857d');
-  p(2, 7, 12, 5, '#8b857d');
-  p(3, 12, 10, 1, C.mountDark);
-  p(4 - w, 5, 4, 2, '#aaa49b');                    // 光が当たる面
-  p(4, 7, 2, 1, '#aaa49b');
-  p(10, 6, 1, 3, C.mountDark);                     // ひび
-  p(9, 9, 2, 1, C.mountDark);
-  p(2, 10, 12, 2, '#726c65');                      // 下側の暗い面
-}
 
 function paintForestFloor(p, r, ox, oy) {
-  p(0, 0, 16, 16, C.forest);
+  // 地面の色は paintSoftGround で塗ってある。ここでは落ち葉や草だけ
   p(ox, oy, 1, 3, C.forestDark);
   p(ox + 2, oy - 1, 1, 3, C.forestDark);
   if (r(4) < 0.5) p((ox + 6) % 13 + 1, (oy + 8) % 13 + 1, 2, 1, C.leaf);
 }
 
-function paintTree(p, r) {
-  const big = r(6) < 0.5;
-  // 影と幹
-  p(3, 14, 10, 2, 'rgba(0,0,0,0.25)');
-  p(7, 10, 2, 5, C.trunk);
-  p(8, 10, 1, 5, C.trunkDark);
-  // 葉（丸みのある形）
-  const top = big ? 0 : 2;
-  p(5, top, 6, 1, C.canopy);
-  p(3, top + 1, 10, 2, C.canopy);
-  p(2, top + 3, 12, 4, C.canopy);
-  p(3, top + 7, 10, 2, C.canopy);
-  p(5, top + 9, 6, 1, C.canopyDark);
-  p(2, top + 6, 12, 1, C.canopyDark);
-  p(3, top + 8, 10, 1, C.canopyDark);
-  // ハイライト
-  p(5, top + 1, 3, 1, C.canopyLight);
-  p(4, top + 2, 2, 2, C.canopyLight);
-  p(9, top + 3, 2, 1, C.canopyLight);
-}
 
 /** 拠点の石畳 */
 function paintPlaza(p, tx, ty) {
@@ -251,15 +292,3 @@ function paintPlaza(p, tx, ty) {
   if ((tx * 7 + ty * 3) % 5 === 0) p(5, 11, 1, 1, '#8a7e66');
 }
 
-/** 拠点の旗（安全地帯の目印） */
-function paintBeacon(p) {
-  p(3, 14, 10, 2, 'rgba(0,0,0,0.25)');   // 影
-  p(5, 13, 6, 2, '#7d7365');              // 台座
-  p(5, 13, 6, 1, '#9a8f7e');
-  p(7, 1, 2, 13, '#6b4a2b');              // 柱
-  p(8, 1, 1, 13, '#523820');
-  p(9, 1, 6, 5, '#e9c46a');               // 旗
-  p(9, 5, 5, 1, '#c9a24a');
-  p(11, 2, 2, 2, '#fff4c2');              // 紋章
-  p(7, 0, 2, 1, '#e9c46a');               // 先端
-}

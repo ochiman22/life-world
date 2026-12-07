@@ -2,7 +2,7 @@
 // サーバーから1秒に10回届く位置へ、毎フレームなめらかに近づけて描く。
 
 import { codeToFacing } from '../../shared/protocol.js';
-import { createCharacterTextures, charTextureKey, FACINGS, FRAMES } from './characterTextures.js';
+import { createCharacterTextures, charTextureKey, FACINGS, FRAMES, CHAR_ORIGIN_Y } from './characterTextures.js';
 
 const FOLLOW_SPEED = 12;  // 目標位置へ追いつく速さ
 const SNAP_DIST = 64;     // これ以上離れていたら瞬間移動させる
@@ -45,7 +45,7 @@ export class RemotePlayers {
     const texId = 'r' + id;
     createCharacterTextures(this.scene, texId, look);
     const key = charTextureKey(texId, 'down', 0);
-    const sprite = this.scene.add.sprite(x, y, key).setOrigin(0.5, 15 / 16);
+    const sprite = this.scene.add.sprite(x, y, key).setOrigin(0.5, CHAR_ORIGIN_Y);
     const r = { texId, sprite, tx: x, ty: y, facing: 'down', moving: false, walk: 0, key };
     this.players.set(id, r);
     return r;
