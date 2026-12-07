@@ -67,7 +67,8 @@ export class NetClient {
       this.h.onWelcome(msg);
     } else if (msg.t === 's') {
       this.h.onSnapshot(msg);
-    } else if (msg.t === 'hit' || msg.t === 'tile' || msg.t === 'crop' || msg.t === 'inv' || msg.t === 'gain' || msg.t === 'notice') {
+    } else if (msg.t === 'hit' || msg.t === 'tile' || msg.t === 'crop' || msg.t === 'inv' || msg.t === 'gain' || msg.t === 'notice'
+      || msg.t === 'job' || msg.t === 'jobs') {
       this.h.onEvent(msg);
     } else if (msg.t === 'dead') {
       this.h.onDead(msg);
@@ -124,6 +125,11 @@ export class NetClient {
   /** 攻撃（slot = 手に持っている枠。-1 は素手） */
   attack(slot = -1) {
     if (this.joined) this.raw({ t: 'atk', s: slot });
+  }
+
+  /** 職業を選ぶ */
+  pickJob(job) {
+    if (this.joined) this.raw({ t: 'job', j: job });
   }
 
   /** クラフト */

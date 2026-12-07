@@ -103,7 +103,7 @@
   /* 安全地帯・最寄りの拠点 */
   #place {
     position: fixed; z-index: 4; pointer-events: none;
-    top: calc(var(--pad-t) + 128px); left: calc(var(--pad-l) + 10px); max-width: calc(100vw - 190px);
+    top: calc(var(--pad-t) + 146px); left: calc(var(--pad-l) + 10px); max-width: calc(100vw - 190px);
     background: rgba(26, 17, 10, .82); border: 2px solid var(--wood); border-radius: 4px;
     padding: 3px 8px; font-size: 12px;
   }
@@ -311,6 +311,30 @@
     background: var(--accent); color: #2a2412; font-size: 16px;
   }
   #respawn:disabled { opacity: .5; }
+
+  /* 職業の選択（生まれてすぐ） */
+  #jobPick {
+    position: fixed; inset: 0; z-index: 9; display: grid; place-items: center; padding: 16px;
+    padding-top: calc(var(--pad-t) + 16px); padding-bottom: calc(var(--pad-b) + 16px);
+    background: rgba(8, 8, 10, .78); overflow-y: auto;
+  }
+  #jobPick[hidden] { display: none; }
+  #jobPick > div { width: min(520px, 100%); padding: 16px; }
+  #jobPick h2 { margin: 0 0 4px; font-size: 20px; font-weight: 400; text-align: center; }
+  #jobPick > div > p { margin: 0 0 12px; color: var(--dim); font-size: 13px; text-align: center; }
+  #jobList { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .job {
+    position: relative; text-align: left; padding: 10px 10px 8px; min-height: 92px; border-radius: 6px;
+    border: 2px solid var(--wood-light); background: #3a2414; color: var(--ink); font: inherit;
+  }
+  .job strong { font-size: 16px; font-weight: 400; color: var(--accent); }
+  .job .jobcount { position: absolute; top: 10px; right: 10px; font-size: 11px; color: var(--dim); }
+  .job p { margin: 6px 0 0; font-size: 12px; line-height: 1.45; color: var(--ink); }
+  .job:disabled { opacity: .45; }
+  .job:not(:disabled):active { filter: brightness(1.3); }
+  #jobName { font-size: 11px; color: var(--accent); padding-left: 2px; }
+  #jobName[hidden] { display: none; }
+  .tag-criminal.hidden-crime { background: rgba(70, 20, 60, .9); border-color: #c07ab0; }
 </style>
 </head>
 <body>
@@ -323,6 +347,7 @@
 
 <!-- 左上：体力・空腹・水分 -->
 <div id="gauges" class="frame" aria-label="体力・空腹・水分">
+  <div id="jobName" hidden></div>
   <div class="gauge" id="barHp" role="meter" aria-label="体力" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
     <span class="ico"><svg viewBox="0 0 8 8" shape-rendering="crispEdges" aria-hidden="true"><path fill="#e5534b" d="M1 1h2v1h2V1h2v1h1v2H7v1H6v1H5v1H3V6H2V5H1V4H0V2h1z"/><path fill="#f7a19b" d="M1 2h1v1H1z"/></svg></span>
     <span class="meter"><i></i><b>100/100</b></span>
@@ -442,6 +467,14 @@
     <p id="deathLived"></p>
     <p class="lost">持ち物はすべて失われました</p>
     <button id="respawn" type="button">新しい人生を始める</button>
+  </div>
+</section>
+<!-- 職業の選択 -->
+<section id="jobPick" hidden aria-label="職業を選ぶ">
+  <div class="frame">
+    <h2>職業を選ぶ</h2>
+    <p>この人生のあいだは変えられません。死んだらまた選べます</p>
+    <div id="jobList"></div>
   </div>
 </section>
 <div id="error" hidden></div>

@@ -76,13 +76,13 @@ test('水を飲むと水分が増える。水辺の前なら「飲む」にな�
 });
 
 test('人生の始まりにパンを3つ持っている', () => {
-  const world = new World({ seed: 5 });
+  const world = new World({ defaultJob: 'citizen', seed: 5 });
   const p = world.join();
   assert.equal(countItem(p.inv, 'bread'), 3);
 });
 
 test('サーバー：死亡を知らせ、新しい人生では持ち物が初期状態に戻る', async () => {
-  const srv = await createServer({ port: 0, log: () => {} });
+  const srv = await createServer({ port: 0, defaultJob: 'citizen', log: () => {} });
   try {
     const ws = new WebSocket(`ws://localhost:${srv.port}/ws`);
     const inbox = [];
@@ -149,7 +149,7 @@ test('外の海は塩水、湖と川は真水', () => {
 });
 
 test('サーバー：海の前で「飲む」と飲めない理由が届き、水分は増えない', () => {
-  const world = new WaterWorld({ seed: 1 });
+  const world = new WaterWorld({ seed: 1, defaultJob: 'citizen' });
   const p = world.join();
   const t = world.terrain;
   // 外の海に面した、歩ける砂浜を探す

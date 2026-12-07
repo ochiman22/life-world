@@ -153,10 +153,11 @@ export function performAction(ctx) {
       const crop = farm.cropAt(tx, ty);
       const def = CROPS[crop.c];
       const rng = ctx.rng || Math.random;
-      const items = def.harvest.map(([id, n]) => [id, n]);
+      const farmer = ctx.job === 'farmer'; // 農家は収穫2倍・種+1
+      const items = def.harvest.map(([id, n]) => [id, farmer ? n * 2 : n]);
       if (def.bonus && rng() < def.bonus[1]) items.push([def.bonus[0], 1]);
       const [smin, smax] = def.seedsBack;
-      const seeds = smin + Math.floor(rng() * (smax - smin + 1));
+      const seeds = smin + Math.floor(rng() * (smax - smin + 1)) + (farmer ? 1 : 0);
       if (seeds > 0) items.push([def.seed, seeds]);
       // 入りきらないなら収穫しない（作物は畑に残る）
       const need = {};

@@ -59,13 +59,13 @@ export function tickStamina(s, running, dtSec) {
 }
 
 /**
- * 時間を進める
+ * 時間を進める（drain：減り方の倍率。市民は 0.85）
  * @returns {string|null} 死亡したら死因（'starvation' | 'dehydration'）、生きていれば null
  */
-export function tickSurvival(s, dtSec) {
+export function tickSurvival(s, dtSec, drain = 1) {
   const dt = Math.max(0, Math.min(dtSec, 1));
-  s.food = Math.max(0, s.food - SURVIVAL.foodPerSec * dt);
-  s.water = Math.max(0, s.water - SURVIVAL.waterPerSec * dt);
+  s.food = Math.max(0, s.food - SURVIVAL.foodPerSec * dt * drain);
+  s.water = Math.max(0, s.water - SURVIVAL.waterPerSec * dt * drain);
 
   let damage = 0;
   if (s.food === 0) damage += SURVIVAL.damagePerSec * dt;

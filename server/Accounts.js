@@ -7,6 +7,7 @@
 // ・消滅：7日間ログインしないと死亡扱い
 // ・死亡：持ち物はすべて失われ、新しい人生から
 
+import { jobBoard } from '../src/shared/jobs.js';
 import crypto from 'node:crypto';
 import { facingToCode } from '../src/shared/protocol.js';
 import { packInventory } from '../src/shared/inventory.js';
@@ -160,5 +161,7 @@ export function welcomeMessage(world, player) {
     crops: world.farm.serialize().crops,
     now: Date.now(), // 時計を合わせるため（ゲーム内時間は現実の時刻から計算する）
     inv: packInventory(player.inv),
+    job: player.job, // null なら職業の選択画面を出す
+    jobs: player.job ? undefined : jobBoard(world.players.values()),
   };
 }

@@ -117,7 +117,7 @@ test('道具：斧は木材2倍、じょうろは水5つ、木の器で海水を
 });
 
 test('サーバー：クラフト・置く・壊すと、建物の持ち主を保存して読み込める', () => {
-  const world = new World({ seed: 42 });
+  const world = new World({ defaultJob: 'citizen', seed: 42 });
   const p = world.join({ accountId: 'alice' });
   const t = world.terrain;
   let spot = null;
@@ -136,7 +136,7 @@ test('サーバー：クラフト・置く・壊すと、建物の持ち主を�
   assert.equal(world.craft(p.id, 'bowl')[0].c, 'no_materials'); // 作業台の近くなので「材料不足」
 
   const saved = JSON.parse(JSON.stringify(world.serializeWorld()));
-  const again = new World({ seed: 42 });
+  const again = new World({ defaultJob: 'citizen', seed: 42 });
   again.loadWorld(saved);
   assert.equal(again.terrain.tileAt(spot[0] + 1, spot[1]), T.WORKBENCH);
   assert.equal(again.structures.get(`${spot[0] + 1},${spot[1]}`).owner, 'alice');

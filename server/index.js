@@ -37,12 +37,12 @@ const MIME = {
 const PUBLIC_PREFIXES = ['/index.html', '/src/'];
 
 export async function createServer({
-  port = PORT, world = null, store = new MemoryStore(), worldId = WORLD_ID, log = console.log,
+  port = PORT, world = null, store = new MemoryStore(), worldId = WORLD_ID, log = console.log, defaultJob = null,
 } = {}) {
   // ワールドを読み込む（保存がなければ新しく作って保存する）
   if (!world) {
     const saved = await store.loadWorld(worldId);
-    world = new World({ seed: saved ? saved.seed : randomSeed() });
+    world = new World({ seed: saved ? saved.seed : randomSeed(), defaultJob });
     if (saved) world.loadWorld(saved.data);
   }
   const accounts = new Accounts(world, store, worldId);
@@ -159,6 +159,8 @@ export async function createServer({
         for (const m of out.self) send(ws, m);
         for (const m of out.all) broadcast(m);
         for (const d of out.deaths) handleDeath(d);
+      } else if (msg.t === 'job' && player) {
+        for (const m of world.pickJob(player.id, msg.j)) send(ws, m);
       } else if (msg.t === 'craft' && player) {
         for (const m of world.craft(player.id, msg.r)) send(ws, m);
       } else if (msg.t === 'use' && player) {

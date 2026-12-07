@@ -24,6 +24,7 @@ import { attackPoint, ATTACK_COOLDOWN_MS } from '../../shared/combat.js';
 import { gameClock, darkness, phaseName } from '../../shared/time.js';
 import { addItem } from '../../shared/inventory.js';
 import { STARTING_ITEMS } from '../../shared/items.js';
+import { JOBS } from '../../shared/jobs.js';
 import { createStats, tickSurvival, tickStamina, canRun, useItem, packStats } from '../../shared/survival.js';
 import { isInSafeZone, nearestOutpost, directionName } from '../../shared/outposts.js';
 
@@ -52,6 +53,8 @@ export class WorldScene extends Phaser.Scene {
     this.controls = data.controls;
     this.ui = data.ui;
     this.invUI = data.invUI;
+    this.jobUI = data.jobUI || null;
+    if (this.jobUI) this.jobUI.onPick = (job) => { if (this.net) this.net.pickJob(job); };
     this.craftUI = data.craftUI;
     this.lifeUI = data.lifeUI;
     this.serverUrl = data.serverUrl;
@@ -105,7 +108,7 @@ export class WorldScene extends Phaser.Scene {
 
     if (this.serverUrl) {
       this.net = new NetClient(this.serverUrl, {
-        onWelcome: (m) => { this.myId = m.id; this.startWorld({
+        onWelcome: (m) => { this.myId = m.id; this.setJob(m.job, m.jobs); this.startWorld({
           id: m.id, seed: m.seed, x: m.you.x, y: m.you.y, facing: codeToFacing(m.you.f), look: m.you.look,
           tiles: m.tiles || [], crops: m.crops || [], now: m.now, inv: unpackInventory(m.inv || []),
         }, m.n); },
@@ -205,7 +208,8 @@ export class WorldScene extends Phaser.Scene {
     // スタミナのゲージは手元の予測で毎フレーム描くので、ここでは体力・空腹・水分だけ
     if (msg.st && this.lifeUI) this.lifeUI.setStats(msg.st.slice(0, 3), (t) => this.invUI && this.invUI.toast(t, null, true));
     this.remotes.applySnapshot(msg);
-    this.amCriminal = msg.cr === 1;
+    this.amCriminal = msg.cr > 0;
+    this.crimeHidden = msg.cr === 2; // キラーの罪：警官にしか見えない
   }
 
   /** サーバーからのできごと（マスの変化・持ち物・お知らせ） */
@@ -228,12 +232,28 @@ export class WorldScene extends Phaser.Scene {
       if (this.invUI) this.invUI.gain(msg.i, msg.n);
     } else if (msg.t === 'notice') {
       if (this.invUI) this.invUI.notice(msg.c, msg.i);
+    } else if (msg.t === 'job') {
+      this.setJob(msg.j);
+      if (this.invUI) this.invUI.toast(`${JOBS[msg.j].name}として生きる`);
+    } else if (msg.t === 'jobs') {
+      if (this.jobUI) this.jobUI.update(msg.b);
     }
+  }
+
+  /** 職業（null ならまだ選んでいない → 選択画面） */
+  setJob(job, board) {
+    this.job = job || null;
+    if (!this.jobUI) return;
+    this.jobUI.setJob(this.job);
+    if (this.job) this.jobUI.close();
+    else this.jobUI.open(board);
   }
 
   /** 死亡した：その人生の持ち物はすべて失われる */
   die(cause, livedSec) {
     this.dead = true;
+    this.job = null;
+    if (this.jobUI) { this.jobUI.close(); this.jobUI.setJob(null); }
     // ログインしていない間に死亡（消滅など）していたときは、まだワールドを表示していない
     if (this.player) this.player.setVisible(false);
     this.cursor.setVisible(false);
@@ -300,7 +320,7 @@ export class WorldScene extends Phaser.Scene {
 
   /** 攻撃ボタン：目の前を攻撃する（当たったかどうかはサーバーが決める） */
   attack() {
-    if (!this.started || this.dead) return;
+    if (!this.started || this.dead || (this.net && !this.job)) return;
     const now = performance.now();
     if (now - (this.lastAttackAt || 0) < ATTACK_COOLDOWN_MS) return;
     this.lastAttackAt = now;
@@ -364,9 +384,14 @@ export class WorldScene extends Phaser.Scene {
         el = document.createElement('div');
         el.className = 'tag-criminal';
         el.textContent = '犯罪者';
+        el.dataset.base = '1';
         box.append(el);
         this.tagEls.set(id, el);
       }
+      // 自分のキラーの罪：自分には見えるが、警官にしか見えないことを示す
+      const hiddenMine = id === 'me' && this.crimeHidden;
+      el.classList.toggle('hidden-crime', hiddenMine);
+      el.textContent = hiddenMine ? '犯罪者（警官にだけ見える）' : '犯罪者';
       const p = this.worldToScreen(x, y - 25);
       el.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px) translate(-50%, -100%)`;
     }
@@ -504,7 +529,8 @@ export class WorldScene extends Phaser.Scene {
         return;
       }
     }
-    const input = this.controls.getVector();
+    // 職業を選ぶまでは動けない（サーバーも動かさない）
+    const input = this.net && !this.job ? { x: 0, y: 0 } : this.controls.getVector();
     const wantRun = this.controls.runHeld;
     if (this.net) {
       this.net.sendInput(input.x, input.y, performance.now(), this.state, wantRun);

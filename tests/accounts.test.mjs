@@ -68,7 +68,7 @@ function outpostSpot(world) {
 }
 
 test('初めての端末には鍵が渡され、その鍵で同じキャラの続きから遊べる', async () => {
-  const srv = await createServer({ port: 0, store: new MemoryStore(), log: quiet });
+  const srv = await createServer({ port: 0, defaultJob: 'citizen', store: new MemoryStore(), log: quiet });
   try {
     const a = await login(srv.port);
     assert.match(a.token, /^[A-Za-z0-9_-]{43}$/);
@@ -91,7 +91,7 @@ test('初めての端末には鍵が渡され、その鍵で同じキャラの�
 });
 
 test('安全地帯でログアウトすると世界から消え、外でログアウトすると眠って残る', async () => {
-  const srv = await createServer({ port: 0, store: new MemoryStore(), log: quiet });
+  const srv = await createServer({ port: 0, defaultJob: 'citizen', store: new MemoryStore(), log: quiet });
   try {
     const watcher = await login(srv.port);
     const w = srv.world.players.get(watcher.first.id);
@@ -132,7 +132,7 @@ test('安全地帯でログアウトすると世界から消え、外でログ�
 });
 
 test('同じアカウントで別の画面から入ると、前の画面は切断される', async () => {
-  const srv = await createServer({ port: 0, store: new MemoryStore(), log: quiet });
+  const srv = await createServer({ port: 0, defaultJob: 'citizen', store: new MemoryStore(), log: quiet });
   try {
     const a = await login(srv.port);
     const b = await login(srv.port, a.token);
@@ -149,7 +149,7 @@ test('同じアカウントで別の画面から入ると、前の画面は切�
 
 test('7日間ログインしないと消滅し、次に入ると死亡画面のあと新しい人生', async () => {
   const store = new MemoryStore();
-  const srv = await createServer({ port: 0, store, log: quiet });
+  const srv = await createServer({ port: 0, defaultJob: 'citizen', store, log: quiet });
   try {
     const a = await login(srv.port);
     Object.assign(srv.world.players.get(a.first.id), wildSpot(srv.world));
@@ -179,7 +179,7 @@ for (const [name, make] of restartStores) {
     const store = make();
     await store.init();
     const worldId = 'restart-' + Math.random().toString(36).slice(2);
-    let srv = await createServer({ port: 0, store, worldId, log: quiet });
+    let srv = await createServer({ port: 0, defaultJob: 'citizen', store, worldId, log: quiet });
     const seed = srv.world.seed;
     const a = await login(srv.port);
     const p = srv.world.players.get(a.first.id);
@@ -190,7 +190,7 @@ for (const [name, make] of restartStores) {
     // 接続したまま再起動（更新のとき）：外にいたので眠って残る
     await srv.shutdown();
 
-    srv = await createServer({ port: 0, store, worldId, log: quiet });
+    srv = await createServer({ port: 0, defaultJob: 'citizen', store, worldId, log: quiet });
     try {
       assert.equal(srv.world.seed, seed);
       assert.equal(srv.world.terrain.tileAt(100, 100), T.FOREST);

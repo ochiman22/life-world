@@ -1,6 +1,7 @@
 // 1つのワールド（＝1サーバー、最大100人）の状態を持ち、位置をサーバー側で判定する
 // 通信手段（ws）には依存しない。テストしやすく、将来の差し替えもしやすくするため。
 
+import { JOBS, CITIZEN_DRAIN, canPickJob, countJobs, jobBoard, jobDamageMultiplier, tagVisibleTo } from '../src/shared/jobs.js';
 import { TILE_SIZE, CHUNK_PX } from '../src/shared/constants.js';
 import { stepMovement, clamp } from '../src/shared/movement.js';
 import { pickSpawnPoint } from '../src/shared/spawn.js';
@@ -26,8 +27,10 @@ const STOP_SNAP_MAX_PX = TILE_SIZE * 2;
 const CELL_RANGE = Math.ceil(VIEW_PX / CHUNK_PX);
 
 export class World {
-  constructor({ seed = randomSeed(), rng = Math.random } = {}) {
+  /** @param {{defaultJob?: string}} opts defaultJob：新しい人生の職業を最初から決めておく（テスト用。null なら本人が選ぶ） */
+  constructor({ seed = randomSeed(), rng = Math.random, defaultJob = null } = {}) {
     this.seed = seed;
+    this.defaultJob = defaultJob;
     this.rng = rng;
     this.terrain = new Terrain(seed); // サーバーもクライアントと同じ地形を計算して、移動を判定する
     this.players = new Map(); // id -> player
@@ -67,6 +70,7 @@ export class World {
     return this.addPlayer({
       x: spawn.x, y: spawn.y, facing: 'down', look: randomAppearance(this.rng),
       inv: inv.slots.map((s) => (s ? [s.id, s.n] : 0)), stats: createStats(), bornAt: Date.now(),
+      job: this.defaultJob,
     }, { ...owner, online: true });
   }
 
@@ -100,6 +104,8 @@ export class World {
       stats: { ...createStats(), ...data.stats },
       bornAt: data.bornAt || Date.now(),
       criminalUntil: data.criminalUntil || 0,
+      crimeHidden: !!data.crimeHidden, // キラーの罪：札は警官にしか見えない
+      job: JOBS[data.job] ? data.job : null, // null = まだ選んでいない（選ぶまで動けない）
       lastActAt: 0,
       lastAttackAt: 0,
     };
@@ -113,7 +119,20 @@ export class World {
       x: round1(p.x), y: round1(p.y), facing: p.facing, look: p.look,
       inv: packInventory(p.inv), stats: { ...p.stats }, bornAt: p.bornAt,
       criminalUntil: p.criminalUntil || 0,
+      crimeHidden: !!p.crimeHidden,
+      job: p.job,
     };
+  }
+
+  /** 職業を選ぶ（まだ選んでいないときだけ）。本人に送るメッセージを返す */
+  pickJob(id, job) {
+    const p = this.players.get(id);
+    if (!p || p.job) return [];
+    if (typeof job !== 'string' || !canPickJob(job, countJobs(this.players.values()))) {
+      return [{ t: 'notice', c: 'job_full' }, { t: 'jobs', b: jobBoard(this.players.values()) }];
+    }
+    p.job = job;
+    return [{ t: 'job', j: job }];
   }
 
   /** ログアウトした場所が安全地帯か */
@@ -164,7 +183,7 @@ export class World {
    */
   setInput(id, x, y, px, py, run = false) {
     const p = this.players.get(id);
-    if (!p) return;
+    if (!p || !p.job) return;
     const nx = Number(x);
     const ny = Number(y);
     p.input = {
@@ -199,14 +218,14 @@ export class World {
   act(id, nowMs, slot = -1) {
     const out = { self: [], all: [] };
     const p = this.players.get(id);
-    if (!p || nowMs - p.lastActAt < GATHER_COOLDOWN_MS) return out;
+    if (!p || !p.job || nowMs - p.lastActAt < GATHER_COOLDOWN_MS) return out;
     p.lastActAt = nowMs;
     // 手に持っているもの（ホットバーで選んだ枠）。範囲外・空の枠は素手
     const i = Number.isInteger(slot) && slot >= 0 && slot < p.inv.slots.length ? slot : -1;
     const held = i >= 0 && p.inv.slots[i] ? p.inv.slots[i].id : null;
     const r = performAction({
       terrain: this.terrain, farm: this.farm, structures: this.structures, remaining: this.remaining,
-      inv: p.inv, stats: p.stats, x: p.x, y: p.y, facing: p.facing, held, me: p.accountId,
+      inv: p.inv, stats: p.stats, x: p.x, y: p.y, facing: p.facing, held, me: p.accountId, job: p.job,
       day: this.day, rng: this.rng, isOccupied: (tx, ty) => this.someoneOn(tx, ty),
     });
     for (const [tx, ty] of r.cancelRegrow) this.regrowth.cancel(tx, ty);
@@ -227,7 +246,7 @@ export class World {
   attack(id, nowMs, slot = -1) {
     const out = { self: [], all: [], deaths: [] };
     const p = this.players.get(id);
-    if (!p || !p.online || nowMs - p.lastAttackAt < ATTACK_COOLDOWN_MS) return out;
+    if (!p || !p.online || !p.job || nowMs - p.lastAttackAt < ATTACK_COOLDOWN_MS) return out;
     p.lastAttackAt = nowMs;
     const i = Number.isInteger(slot) && slot >= 0 && slot < p.inv.slots.length ? slot : -1;
     const held = i >= 0 && p.inv.slots[i] ? p.inv.slots[i].id : null;
@@ -237,10 +256,13 @@ export class World {
       out.self.push({ t: 'notice', c: 'safe_zone' });
       return out;
     }
-    const dmg = damageFor(held);
     const innocent = !isCriminal(target, nowMs);
+    const dmg = Math.round(damageFor(held) * jobDamageMultiplier(p.job, !innocent));
     target.stats.hp = Math.max(0, target.stats.hp - dmg);
-    if (innocent) p.criminalUntil = Math.max(p.criminalUntil || 0, nowMs + CRIME_MS.assault);
+    if (innocent) {
+      p.crimeHidden = p.job === 'killer'; // キラーの罪は、警官にしか見えない
+      p.criminalUntil = Math.max(p.criminalUntil || 0, nowMs + CRIME_MS.assault);
+    }
     out.all.push({ t: 'hit', id: target.id, by: p.id, d: dmg });
     if (target.stats.hp <= 0) {
       if (innocent) p.criminalUntil = Math.max(p.criminalUntil, nowMs + CRIME_MS.murder);
@@ -256,7 +278,7 @@ export class World {
   /** クラフト。本人に送るメッセージを返す */
   craft(id, recipeId) {
     const p = this.players.get(id);
-    if (!p || typeof recipeId !== 'string') return [];
+    if (!p || !p.job || typeof recipeId !== 'string') return [];
     const r = craft(p.inv, recipeId, { nearBench: nearWorkbench(this.terrain, p.x, p.y) });
     if (!r.ok) return [{ t: 'notice', c: r.reason }];
     return [{ t: 'inv', s: packInventory(p.inv) }, { t: 'gain', i: r.item, n: r.n }];
@@ -301,7 +323,8 @@ export class World {
     const deaths = [];
     for (const p of this.players.values()) {
       if (!p.online) continue; // 眠っているキャラは時間が止まっている
-      const cause = tickSurvival(p.stats, dtSec);
+      if (!p.job) continue; // 職業を選ぶまでは時間が止まっている
+      const cause = tickSurvival(p.stats, dtSec, p.job === 'citizen' ? CITIZEN_DRAIN : 1);
       if (cause) {
         deaths.push({ id: p.id, charId: p.charId, cause, livedSec: Math.round((Date.now() - p.bornAt) / 1000), player: p });
         continue;
@@ -343,7 +366,7 @@ export class World {
             if (Math.abs(o.x - me.x) > VIEW_PX || Math.abs(o.y - me.y) > VIEW_PX) continue;
             near.add(o.id);
             rows.push([o.id, round1(o.x), round1(o.y), facingToCode(o.facing), o.moving ? 1 : 0, o.online ? 0 : 1,
-              isCriminal(o, nowMs) ? 1 : 0]);
+              tagVisibleTo(o, me, nowMs) ? 1 : 0]);
             if (!me.visible.has(o.id)) enter.push({ id: o.id, look: o.look });
           }
         }
@@ -356,7 +379,7 @@ export class World {
         t: 's',
         you: [round1(me.x), round1(me.y), facingToCode(me.facing), me.moving ? 1 : 0],
         st: packStats(me.stats),
-        cr: isCriminal(me, nowMs) ? 1 : 0,
+        cr: isCriminal(me, nowMs) ? (me.crimeHidden ? 2 : 1) : 0, // 2 = 警官にしか見えない
         p: rows,
         n: online,
       };

@@ -54,7 +54,7 @@ async function join(port) {
 }
 
 test('参加するとサーバーがスポーン地点と外見を決めて返す', async () => {
-  const srv = await createServer({ port: 0, log: quiet });
+  const srv = await createServer({ port: 0, defaultJob: 'citizen', log: quiet });
   try {
     const { ws, welcome } = await join(srv.port);
     assert.equal(typeof welcome.id, 'string');
@@ -68,7 +68,7 @@ test('参加するとサーバーがスポーン地点と外見を決めて返�
 });
 
 test('入力するとサーバー側で位置が進み、速度の上限を超えない', async () => {
-  const srv = await createServer({ port: 0, log: quiet });
+  const srv = await createServer({ port: 0, defaultJob: 'citizen', log: quiet });
   try {
     const { ws, welcome } = await join(srv.port);
     // 右に障害物のない場所へ移す（地形によって結果が変わらないように）
@@ -91,7 +91,7 @@ test('入力するとサーバー側で位置が進み、速度の上限を超�
 });
 
 test('近くのプレイヤーは見え、離れると見えなくなる', async () => {
-  const srv = await createServer({ port: 0, log: quiet });
+  const srv = await createServer({ port: 0, defaultJob: 'citizen', log: quiet });
   try {
     const a = await join(srv.port);
     const b = await join(srv.port);
@@ -115,7 +115,7 @@ test('近くのプレイヤーは見え、離れると見えなくなる', async
 });
 
 test('外見は初めて見えたときだけ送られる', () => {
-  const world = new World({ seed: 1, rng: mulberry32(1) });
+  const world = new World({ defaultJob: 'citizen', seed: 1, rng: mulberry32(1) });
   const a = world.join();
   const b = world.join();
   a.x = 500; a.y = 500; b.x = 520; b.y = 500;
@@ -127,10 +127,10 @@ test('外見は初めて見えたときだけ送られる', () => {
 });
 
 test('100人で満員になり、101人目は断られる', async () => {
-  const world = new World();
+  const world = new World({ defaultJob: 'citizen' });
   for (let i = 0; i < MAX_PLAYERS; i++) assert.ok(world.join());
   assert.equal(world.join(), null);
-  const srv = await createServer({ port: 0, world, log: quiet });
+  const srv = await createServer({ port: 0, defaultJob: 'citizen', world, log: quiet });
   try {
     const ws = await connect(srv.port);
     ws.send(JSON.stringify({ t: 'hello', v: PROTOCOL_VERSION }));
@@ -142,7 +142,7 @@ test('100人で満員になり、101人目は断られる', async () => {
 });
 
 test('100人いても状態の作成は十分速い', () => {
-  const world = new World({ rng: mulberry32(3) });
+  const world = new World({ defaultJob: 'citizen', rng: mulberry32(3) });
   for (let i = 0; i < MAX_PLAYERS; i++) world.join();
   const start = performance.now();
   for (let i = 0; i < 100; i++) { world.tick(0.05); world.buildSnapshots(); }
@@ -151,7 +151,7 @@ test('100人いても状態の作成は十分速い', () => {
 });
 
 test('バージョン違い・壊れたメッセージ・送りすぎに耐える', async () => {
-  const srv = await createServer({ port: 0, log: quiet });
+  const srv = await createServer({ port: 0, defaultJob: 'citizen', log: quiet });
   try {
     const old = await connect(srv.port);
     old.send(JSON.stringify({ t: 'hello', v: 0 }));
@@ -171,7 +171,7 @@ test('バージョン違い・壊れたメッセージ・送りすぎに耐え�
 });
 
 test('画面のファイルは配信し、サーバーのコードは配信しない', async () => {
-  const srv = await createServer({ port: 0, log: quiet });
+  const srv = await createServer({ port: 0, defaultJob: 'citizen', log: quiet });
   try {
     const base = `http://localhost:${srv.port}`;
     assert.equal((await fetch(base + '/')).status, 200);
@@ -187,7 +187,7 @@ test('画面のファイルは配信し、サーバーのコードは配信し�
 });
 
 test('止まった位置：近くて通り抜けがなければ合わせ、遠い・壁越しなら無視する', () => {
-  const world = new World({ seed: 42 });
+  const world = new World({ defaultJob: 'citizen', seed: 42 });
   const p = world.join();
   const open = findOpenRow(world.terrain);
   Object.assign(p, open);

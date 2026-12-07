@@ -2,6 +2,7 @@
 
 import { InputController } from './input/InputController.js';
 import { WorldScene } from './scenes/WorldScene.js';
+import { JobUI } from './ui/JobUI.js';
 import { resolveServerUrl } from './config.js';
 import { InventoryUI } from './ui/InventoryUI.js';
 import { LifeUI } from './ui/LifeUI.js';
@@ -99,7 +100,14 @@ function start() {
       game.scale.resize(w, h);
     }, 100);
   });
+  const jobUI = new JobUI({
+    panel: document.getElementById('jobPick'),
+    list: document.getElementById('jobList'),
+    label: document.getElementById('jobName'),
+  }, () => {}); // 選んだときの処理は WorldScene がつなぐ
+
   game.scene.add('World', WorldScene, true, {
+    jobUI,
     controls,
     ui: {
       coords: document.getElementById('coords'),
