@@ -16,6 +16,10 @@ const NOTICE_TEXT = {
   not_yours: '他の人が置いたものは壊せない',
   safe_zone: '安全地帯の中では攻撃できない',
   job_full: 'その職業は選べない（満員か準備中）',
+  job_only: 'その職業の人しか作れない',
+  no_ammo: '弾がない',
+  no_fuel: '燃料がない（作業台で作れる）',
+  cooked: '焼けた',
   cant_place: 'ここには置けない（人が立っている）',
   boiled: '海水を煮沸して、飲み水にした',
   need_bench: '作業台の近くで作ろう',
@@ -78,6 +82,7 @@ export class InventoryUI {
       this.selected = i;
     }
     this.renderSelection();
+    if (this.onSelect) this.onSelect(this.selected);
   }
 
   renderSelection() {
@@ -177,7 +182,7 @@ export class InventoryUI {
       this.toast(`${itemName(item)}をまいた`, itemIconUrl(item));
       return;
     }
-    const warn = ['inv_full', 'not_hungry', 'no_seed', 'no_water', 'salt_water', 'not_yours', 'cant_place', 'need_bench', 'no_materials', 'safe_zone', 'job_full'].includes(code);
+    const warn = ['inv_full', 'not_hungry', 'no_seed', 'no_water', 'salt_water', 'not_yours', 'cant_place', 'need_bench', 'no_materials', 'safe_zone', 'job_full', 'job_only', 'no_ammo', 'no_fuel'].includes(code);
     this.toast(NOTICE_TEXT[code] || code, null, warn);
   }
 

@@ -26,7 +26,7 @@ function wildPair(world) {
 }
 
 function setup() {
-  const world = new World({ defaultJob: 'citizen', seed: 42 });
+  const world = new World({ defaultJob: 'citizen', wildlife: false, seed: 42 });
   let now = 1_000_000;
   world.now = () => now;
   const a = world.join({ accountId: 'alice' });
@@ -126,7 +126,7 @@ async function login(port, token) {
 }
 
 test('眠っているキャラも殺せる。次にログインすると死亡画面（他のプレイヤーに殺された）', async () => {
-  const srv = await createServer({ port: 0, defaultJob: 'citizen', store: new MemoryStore(), log: () => {} });
+  const srv = await createServer({ port: 0, defaultJob: 'citizen', wildlife: false, store: new MemoryStore(), log: () => {} });
   try {
     const a = await login(srv.port);
     const b = await login(srv.port);

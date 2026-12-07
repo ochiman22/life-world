@@ -39,11 +39,12 @@ const PUBLIC_PREFIXES = ['/index.html', '/src/', '/icons/', '/manifest.webmanife
 
 export async function createServer({
   port = PORT, world = null, store = new MemoryStore(), worldId = WORLD_ID, log = console.log, defaultJob = null,
+  wildlife = true,
 } = {}) {
   // ワールドを読み込む（保存がなければ新しく作って保存する）
   if (!world) {
     const saved = await store.loadWorld(worldId);
-    world = new World({ seed: saved ? saved.seed : randomSeed(), defaultJob });
+    world = new World({ seed: saved ? saved.seed : randomSeed(), defaultJob, wildlife });
     if (saved) world.loadWorld(saved.data);
   }
   const accounts = new Accounts(world, store, worldId);
@@ -160,6 +161,8 @@ export async function createServer({
         for (const m of out.self) send(ws, m);
         for (const m of out.all) broadcast(m);
         for (const d of out.deaths) handleDeath(d);
+      } else if (msg.t === 'hold' && player) {
+        world.setHeld(player.id, msg.s);
       } else if (msg.t === 'job' && player) {
         for (const m of world.pickJob(player.id, msg.j)) send(ws, m);
       } else if (msg.t === 'craft' && player) {
@@ -192,6 +195,10 @@ export async function createServer({
     last = now;
     for (const d of deaths) handleDeath(d);
     for (const m of world.update(Date.now())) broadcast(m);
+    for (const [id, m] of world.takePrivate()) {
+      const ws = clients.get(id);
+      if (ws) send(ws, m);
+    }
   }, tickMs);
 
   // 状態の送信（近くのプレイヤーだけ）

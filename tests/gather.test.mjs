@@ -91,7 +91,7 @@ test('マスの変化は記録され、元に戻ると記録から消える', ()
 });
 
 test('サーバー：採集の間隔を守らない連打は無視し、木を切り倒すと全員に知らせる', () => {
-  const world = new World({ defaultJob: 'citizen', seed: 42 });
+  const world = new World({ defaultJob: 'citizen', wildlife: false, seed: 42 });
   const p = world.join();
   // 木の左隣に立たせる
   let spot = null;

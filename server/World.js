@@ -17,7 +17,13 @@ import {
   ATTACK_COOLDOWN_MS, CRIME_MS, damageFor, findTarget, isCriminal,
 } from '../src/shared/combat.js';
 import { gameClock } from '../src/shared/time.js';
-import { STARTING_ITEMS } from '../src/shared/items.js';
+import { STARTING_ITEMS, ITEMS } from '../src/shared/items.js';
+import { Wildlife } from './Wildlife.js';
+import { ANIMALS } from '../src/shared/animals.js';
+import { traceShot, inBlast, HUNTER_GUN_DAMAGE, HUNTER_AMMO_SAVE } from '../src/shared/weapons.js';
+import { attackPoint, HIT_RADIUS_PX } from '../src/shared/combat.js';
+import { countItem } from '../src/shared/inventory.js';
+import { removeItems } from '../src/shared/crafting.js';
 import { createStats, tickSurvival, tickStamina, canRun, useItem, packStats } from '../src/shared/survival.js';
 import { MAX_PLAYERS, VIEW_TILES, facingToCode } from '../src/shared/protocol.js';
 import { isInSafeZone } from '../src/shared/outposts.js';
@@ -28,9 +34,11 @@ const CELL_RANGE = Math.ceil(VIEW_PX / CHUNK_PX);
 
 export class World {
   /** @param {{defaultJob?: string}} opts defaultJob：新しい人生の職業を最初から決めておく（テスト用。null なら本人が選ぶ） */
-  constructor({ seed = randomSeed(), rng = Math.random, defaultJob = null } = {}) {
+  constructor({ seed = randomSeed(), rng = Math.random, defaultJob = null, wildlife = true } = {}) {
     this.seed = seed;
     this.defaultJob = defaultJob;
+    this.outbox = [];   // 全員に送るできごと（動物の噛みつきなど）。update() で取り出す
+    this.privateOut = []; // 本人だけに送るもの [[id, msg]]。takePrivate() で取り出す
     this.rng = rng;
     this.terrain = new Terrain(seed); // サーバーもクライアントと同じ地形を計算して、移動を判定する
     this.players = new Map(); // id -> player
@@ -40,6 +48,8 @@ export class World {
     this.farm = new Farm();      // 作物と畑
     this.structures = new Map(); // "x,y" -> {owner, under, below} 置かれた建物（持ち主・置く前の地面）
     this.now = () => Date.now(); // テストで時刻を進められるように
+    this.wildlife = new Wildlife(this); // 動物とゾンビ
+    if (wildlife) this.wildlife.populate();
   }
 
   /** 今日（ゲーム内の日付） */
@@ -108,6 +118,10 @@ export class World {
       job: JOBS[data.job] ? data.job : null, // null = まだ選んでいない（選ぶまで動けない）
       lastActAt: 0,
       lastAttackAt: 0,
+      nextAttackAt: 0,
+      heldSlot: -1,     // ホットバーで選んでいる枠（乗り物に乗っているかの判定に使う）
+      fuelSec: data.fuelSec || 0, // 車の燃料の残り（秒）
+      vehicle: 0,       // 今乗っている乗り物（0=なし 1=自転車 2=車）
     };
     this.players.set(player.id, player);
     return player;
@@ -121,6 +135,7 @@ export class World {
       criminalUntil: p.criminalUntil || 0,
       crimeHidden: !!p.crimeHidden,
       job: p.job,
+      fuelSec: Math.round(p.fuelSec || 0),
     };
   }
 
@@ -246,18 +261,47 @@ export class World {
   attack(id, nowMs, slot = -1) {
     const out = { self: [], all: [], deaths: [] };
     const p = this.players.get(id);
-    if (!p || !p.online || !p.job || nowMs - p.lastAttackAt < ATTACK_COOLDOWN_MS) return out;
-    p.lastAttackAt = nowMs;
+    if (!p || !p.online || !p.job || nowMs < (p.nextAttackAt || 0)) return out;
     const i = Number.isInteger(slot) && slot >= 0 && slot < p.inv.slots.length ? slot : -1;
     const held = i >= 0 && p.inv.slots[i] ? p.inv.slots[i].id : null;
-    const target = findTarget(p, this.players.values());
-    if (!target) return out;
+    const def = held ? ITEMS[held] : null;
+    if (def && def.gun) return this.shoot(p, def.gun, nowMs, out);
+    p.nextAttackAt = nowMs + ATTACK_COOLDOWN_MS;
+    p.lastAttackAt = nowMs;
+
+    // 一番近い相手（人か動物）
+    const pt = attackPoint(p.x, p.y, p.facing);
+    let best = null;
+    let bestD = HIT_RADIUS_PX;
+    for (const o of this.players.values()) {
+      if (o === p) continue;
+      const d = Math.hypot(o.x - pt.x, o.y - 6 - pt.y);
+      if (d <= bestD) { best = { player: o }; bestD = d; }
+    }
+    for (const a of this.wildlife.near(p.x, p.y, 40)) {
+      const d = Math.hypot(a.x - pt.x, a.y - 4 - pt.y);
+      if (d <= bestD) { best = { animal: a }; bestD = d; }
+    }
+    if (!best) return out;
+    if (best.animal) {
+      if (this.isSafeAt(p)) { out.self.push({ t: 'notice', c: 'safe_zone' }); return out; }
+      this.hitAnimal(p, best.animal, Math.round(damageFor(held) * jobDamageMultiplier(p.job, false)), nowMs, out);
+      return out;
+    }
+    const target = best.player;
     if (this.isSafeAt(p) || this.isSafeAt(target)) {
       out.self.push({ t: 'notice', c: 'safe_zone' });
       return out;
     }
+    const mul = jobDamageMultiplier(p.job, isCriminal(target, nowMs));
+    this.hitPlayer(p, target, Math.round(damageFor(held) * mul), nowMs, out);
+    return out;
+  }
+
+  /** 人に当たった（罪・死亡の判定も） */
+  hitPlayer(p, target, dmg, nowMs, out) {
+    if (!this.players.has(target.id)) return;
     const innocent = !isCriminal(target, nowMs);
-    const dmg = Math.round(damageFor(held) * jobDamageMultiplier(p.job, !innocent));
     target.stats.hp = Math.max(0, target.stats.hp - dmg);
     if (innocent) {
       p.crimeHidden = p.job === 'killer'; // キラーの罪は、警官にしか見えない
@@ -272,14 +316,95 @@ export class World {
       });
       this.leave(target.id); // 死亡：その人生の持ち物はすべて失われる
     }
+  }
+
+  /** 動物に当たった。倒したら肉や毛皮が手に入る（ハンターは肉+1） */
+  hitAnimal(p, a, dmg, nowMs, out) {
+    if (!this.wildlife.animals.has(a.id)) return;
+    out.all.push({ t: 'hit', id: a.id, by: p.id, d: dmg });
+    if (!this.wildlife.damage(a, dmg, p, nowMs)) return;
+    let changed = false;
+    for (const [item, n0] of ANIMALS[a.kind].drops) {
+      const n = n0 + (p.job === 'hunter' && item === 'raw_meat' ? 1 : 0);
+      const got = n - addItem(p.inv, item, n);
+      if (got > 0) { out.self.push({ t: 'gain', i: item, n: got }); changed = true; }
+      if (got < n) out.self.push({ t: 'notice', c: 'inv_full' });
+    }
+    if (changed) out.self.push({ t: 'inv', s: packInventory(p.inv) });
+  }
+
+  /** 銃を撃つ（弾を1つ使う。ハンターは半分の確率で使わない） */
+  shoot(p, gun, nowMs, out) {
+    p.nextAttackAt = nowMs + gun.cooldownMs;
+    if (this.isSafeAt(p)) { out.self.push({ t: 'notice', c: 'safe_zone' }); return out; }
+    if (countItem(p.inv, gun.ammo) < 1) { out.self.push({ t: 'notice', c: 'no_ammo', i: gun.ammo }); return out; }
+    const hunter = p.job === 'hunter';
+    if (!(hunter && this.rng() < HUNTER_AMMO_SAVE)) {
+      removeItems(p.inv, gun.ammo, 1);
+      out.self.push({ t: 'inv', s: packInventory(p.inv) });
+    }
+    const targets = [];
+    for (const o of this.players.values()) {
+      if (o === p || this.isSafeAt(o)) continue;
+      targets.push({ x: o.x, cy: o.y - 6, player: o });
+    }
+    for (const a of this.wildlife.near(p.x, p.y, (gun.rangeTiles + 2) * TILE_SIZE)) targets.push({ x: a.x, cy: a.y - 4, animal: a });
+    const r = traceShot(p, gun.rangeTiles, targets, this.terrain);
+    out.all.push({ t: 'shot', by: p.id, x1: round1(r.x1), y1: round1(r.y1), x2: round1(r.x2), y2: round1(r.y2), b: gun.blastPx ? 1 : 0 });
+    const victims = gun.blastPx ? inBlast(r.x2, r.y2, gun.blastPx, targets) : r.hit ? [r.hit] : [];
+    const base = gun.damage * (hunter ? HUNTER_GUN_DAMAGE : 1);
+    for (const v of victims) {
+      if (v.animal) this.hitAnimal(p, v.animal, Math.round(base * jobDamageMultiplier(p.job, false)), nowMs, out);
+      else this.hitPlayer(p, v.player, Math.round(base * jobDamageMultiplier(p.job, isCriminal(v.player, nowMs))), nowMs, out);
+    }
     return out;
+  }
+
+  /** 乗り物の速さの倍率。車は燃料がないと動かない（歩く速さ）。発明家の車は燃料が2倍もつ */
+  vehicleMul(p, v) {
+    if (!v.fuel) return v.mul;
+    if (p.fuelSec <= 0) {
+      if (countItem(p.inv, v.fuel) < 1) {
+        if (!p.noFuelWarned) {
+          p.noFuelWarned = true;
+          this.privateOut.push([p.id, { t: 'notice', c: 'no_fuel' }]);
+        }
+        return 1;
+      }
+      removeItems(p.inv, v.fuel, 1);
+      p.fuelSec += v.fuelSec * (p.job === 'inventor' ? 2 : 1);
+      p.noFuelWarned = false;
+      this.privateOut.push([p.id, { t: 'inv', s: packInventory(p.inv) }]);
+    }
+    return v.mul;
+  }
+
+  /** 本人だけに送るもの（燃料を使った、など）を取り出す */
+  takePrivate() {
+    const out = this.privateOut;
+    this.privateOut = [];
+    return out;
+  }
+
+  /** ホットバーで選んだ枠（乗り物に乗るかどうか） */
+  setHeld(id, slot) {
+    const p = this.players.get(id);
+    if (!p) return;
+    p.heldSlot = Number.isInteger(slot) && slot >= 0 && slot < p.inv.slots.length ? slot : -1;
+  }
+
+  /** 手に持っている乗り物の定義（なければ null） */
+  vehicleOf(p) {
+    const s = p.heldSlot >= 0 ? p.inv.slots[p.heldSlot] : null;
+    const d = s && ITEMS[s.id];
+    return d && d.vehicle ? d.vehicle : null;
   }
 
   /** クラフト。本人に送るメッセージを返す */
   craft(id, recipeId) {
     const p = this.players.get(id);
     if (!p || !p.job || typeof recipeId !== 'string') return [];
-    const r = craft(p.inv, recipeId, { nearBench: nearWorkbench(this.terrain, p.x, p.y) });
+    const r = craft(p.inv, recipeId, { nearBench: nearWorkbench(this.terrain, p.x, p.y), job: p.job });
     if (!r.ok) return [{ t: 'notice', c: r.reason }];
     return [{ t: 'inv', s: packInventory(p.inv) }, { t: 'gain', i: r.item, n: r.n }];
   }
@@ -297,6 +422,8 @@ export class World {
   update(nowMs) {
     const restored = this.regrowth.update(this.terrain, nowMs, (tx, ty) => !this.someoneOn(tx, ty));
     const msgs = restored.map(([x, y, v]) => ({ t: 'tile', x, y, v }));
+    msgs.push(...this.outbox);
+    this.outbox = [];
     const changed = this.farm.newDay(this.terrain, gameClock(nowMs).day);
     for (const [x, y, crop] of changed.crops) msgs.push({ t: 'crop', x, y, c: packCrop(crop) });
     for (const [x, y, v] of changed.tiles) msgs.push({ t: 'tile', x, y, v });
@@ -329,15 +456,34 @@ export class World {
         deaths.push({ id: p.id, charId: p.charId, cause, livedSec: Math.round((Date.now() - p.bornAt) / 1000), player: p });
         continue;
       }
-      const run = p.input.run && canRun(p.stats);
-      const next = stepMovement(p, { ...p.input, run }, dtSec, this.terrain);
+      const v = this.vehicleOf(p);
+      const mul = v ? this.vehicleMul(p, v) : 1;
+      const run = !v && p.input.run && canRun(p.stats); // 乗り物に乗っている間は走れない
+      const next = stepMovement(p, { ...p.input, run, mul }, dtSec, this.terrain);
       p.x = next.x;
       p.y = next.y;
       p.facing = next.facing;
       p.moving = next.moving;
+      p.vehicle = v ? v.code : 0;
+      if (v && v.fuel && next.moving && mul > 1) p.fuelSec -= dtSec;
       tickStamina(p.stats, run && next.moving, dtSec);
     }
     for (const d of deaths) this.leave(d.id); // 死亡：その人生の持ち物はすべて失われる
+
+    // 動物とゾンビ。噛まれて死ぬこともある
+    for (const b of this.wildlife.update(dtSec, this.now())) {
+      const t = b.player;
+      if (!this.players.has(t.id) || b.d <= 0) continue;
+      t.stats.hp = Math.max(0, t.stats.hp - b.d);
+      this.outbox.push({ t: 'hit', id: t.id, by: b.animal.id, d: b.d });
+      if (t.stats.hp <= 0) {
+        deaths.push({
+          id: t.id, charId: t.charId, cause: b.animal.kind === 'zombie' ? 'zombie' : 'animal', player: t,
+          livedSec: Math.round((Date.now() - t.bornAt) / 1000),
+        });
+        this.leave(t.id);
+      }
+    }
     return deaths;
   }
 
@@ -366,7 +512,7 @@ export class World {
             if (Math.abs(o.x - me.x) > VIEW_PX || Math.abs(o.y - me.y) > VIEW_PX) continue;
             near.add(o.id);
             rows.push([o.id, round1(o.x), round1(o.y), facingToCode(o.facing), o.moving ? 1 : 0, o.online ? 0 : 1,
-              tagVisibleTo(o, me, nowMs) ? 1 : 0]);
+              tagVisibleTo(o, me, nowMs) ? 1 : 0, o.vehicle || 0]);
             if (!me.visible.has(o.id)) enter.push({ id: o.id, look: o.look });
           }
         }
@@ -377,11 +523,14 @@ export class World {
 
       const msg = {
         t: 's',
-        you: [round1(me.x), round1(me.y), facingToCode(me.facing), me.moving ? 1 : 0],
+        you: [round1(me.x), round1(me.y), facingToCode(me.facing), me.moving ? 1 : 0, me.vehicle || 0],
         st: packStats(me.stats),
         cr: isCriminal(me, nowMs) ? (me.crimeHidden ? 2 : 1) : 0, // 2 = 警官にしか見えない
         p: rows,
         n: online,
+        // 近くの動物 [id, 種類, x, y, 向き(0=左 1=右), 動いているか]
+        a: this.wildlife.near(me.x, me.y, VIEW_PX).map((a) => [a.id, ANIMALS[a.kind].code, round1(a.x), round1(a.y),
+          a.facing === 'left' ? 0 : 1, a.moving ? 1 : 0]),
       };
       if (enter.length) msg.enter = enter;
       if (leave.length) msg.leave = leave;

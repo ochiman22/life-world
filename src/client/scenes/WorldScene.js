@@ -25,6 +25,10 @@ import { gameClock, darkness, phaseName } from '../../shared/time.js';
 import { addItem } from '../../shared/inventory.js';
 import { STARTING_ITEMS } from '../../shared/items.js';
 import { JOBS } from '../../shared/jobs.js';
+import { ITEMS } from '../../shared/items.js';
+import { countItem } from '../../shared/inventory.js';
+import { Animals } from '../player/Animals.js';
+import { drawVehicle } from '../player/RemotePlayers.js';
 import { createStats, tickSurvival, tickStamina, canRun, useItem, packStats } from '../../shared/survival.js';
 import { isInSafeZone, nearestOutpost, directionName } from '../../shared/outposts.js';
 
@@ -77,6 +81,8 @@ export class WorldScene extends Phaser.Scene {
     this.onlineCount = 0;
     this.serverPos = null;
     this.remotes = new RemotePlayers(this);
+    this.animals = new Animals(this);
+    this.effects = []; // 銃の弾の線・爆発
     this.hudTimer = 0;
     this.lastActAt = 0;
     this.dead = false;
@@ -94,6 +100,8 @@ export class WorldScene extends Phaser.Scene {
     window.addEventListener('keydown', this.onAttackKey);
     this.events.once('shutdown', () => window.removeEventListener('keydown', this.onAttackKey));
     if (this.invUI) this.invUI.onUse = (i) => this.useSlot(i);
+    // 手に持つ枠が変わったらサーバーに伝える（乗り物に乗る・降りる）
+    if (this.invUI) this.invUI.onSelect = (i) => { if (this.net) this.net.hold(i); };
     if (this.lifeUI) this.lifeUI.onRespawn = () => this.respawn();
     if (this.craftUI) {
       this.craftUI.provider = () => (this.inv && this.state
@@ -108,7 +116,8 @@ export class WorldScene extends Phaser.Scene {
 
     if (this.serverUrl) {
       this.net = new NetClient(this.serverUrl, {
-        onWelcome: (m) => { this.myId = m.id; this.setJob(m.job, m.jobs); this.startWorld({
+        onWelcome: (m) => { this.myId = m.id; this.setJob(m.job, m.jobs);
+          if (this.invUI && this.invUI.selected >= 0) this.net.hold(this.invUI.selected); this.startWorld({
           id: m.id, seed: m.seed, x: m.you.x, y: m.you.y, facing: codeToFacing(m.you.f), look: m.you.look,
           tiles: m.tiles || [], crops: m.crops || [], now: m.now, inv: unpackInventory(m.inv || []),
         }, m.n); },
@@ -149,6 +158,8 @@ export class WorldScene extends Phaser.Scene {
       this.lifeUI.setStats(this.localStats ? packStats(this.localStats) : [100, 100, 100]);
     }
     this.remotes.clear();
+    this.animals.clear();
+    this.serverVehicle = 0;
     this.serverPos = null;
     this.onlineCount = count;
     this.playerId = 'me';
@@ -208,6 +219,8 @@ export class WorldScene extends Phaser.Scene {
     // スタミナのゲージは手元の予測で毎フレーム描くので、ここでは体力・空腹・水分だけ
     if (msg.st && this.lifeUI) this.lifeUI.setStats(msg.st.slice(0, 3), (t) => this.invUI && this.invUI.toast(t, null, true));
     this.remotes.applySnapshot(msg);
+    this.animals.apply(msg.a);
+    this.serverVehicle = msg.you[4] || 0;
     this.amCriminal = msg.cr > 0;
     this.crimeHidden = msg.cr === 2; // キラーの罪：警官にしか見えない
   }
@@ -220,7 +233,10 @@ export class WorldScene extends Phaser.Scene {
       this.chunks.refreshTile(msg.x, msg.y);
     } else if (msg.t === 'hit') {
       if (msg.id === this.myId) this.hurt(msg.d);
+      else if (this.animals.has(msg.id)) this.animals.flash(msg.id);
       else this.remotes.flash(msg.id);
+    } else if (msg.t === 'shot') {
+      this.showShot(msg);
     } else if (msg.t === 'crop') {
       this.farm.setCrop(msg.x, msg.y, unpackCrop(msg.c));
       this.chunks.refreshTile(msg.x, msg.y);
@@ -243,6 +259,7 @@ export class WorldScene extends Phaser.Scene {
   /** 職業（null ならまだ選んでいない → 選択画面） */
   setJob(job, board) {
     this.job = job || null;
+    if (this.craftUI) { this.craftUI.job = this.job; this.craftUI.refresh(); }
     if (!this.jobUI) return;
     this.jobUI.setJob(this.job);
     if (this.job) this.jobUI.close();
@@ -256,6 +273,7 @@ export class WorldScene extends Phaser.Scene {
     if (this.jobUI) { this.jobUI.close(); this.jobUI.setJob(null); }
     // ログインしていない間に死亡（消滅など）していたときは、まだワールドを表示していない
     if (this.player) this.player.setVisible(false);
+    this.vehicleSprite = drawVehicle(this, this.vehicleSprite, 0);
     this.cursor.setVisible(false);
     this.inv = createInventory();
     if (this.invUI) {
@@ -366,6 +384,49 @@ export class WorldScene extends Phaser.Scene {
     if (this.invUI) this.invUI.toast(`攻撃された！（-${damage}）`, null, true);
     const cam = this.cameras.main;
     if (cam.shake) cam.shake(120, 0.004);
+  }
+
+  /**
+   * 今乗っている乗り物（手に持っている乗り物）。車は燃料があるときだけ速い
+   * サーバーと同じ判定を手元でもして、先に動かす（ずれたらサーバーの位置に合わせる）
+   */
+  vehicleNow() {
+    const id = this.invUI ? this.invUI.held : null;
+    const v = id && ITEMS[id] ? ITEMS[id].vehicle : null;
+    if (!v) return null;
+    if (v.fuel && this.net && this.serverVehicle !== v.code && countItem(this.inv, v.fuel) < 1) return { code: v.code, mul: 1 };
+    return v;
+  }
+
+  /** 銃の弾の線と爆発 */
+  showShot(m) {
+    const horiz = Math.abs(m.x2 - m.x1) > Math.abs(m.y2 - m.y1);
+    const len = Math.max(2, Math.hypot(m.x2 - m.x1, m.y2 - m.y1));
+    const line = this.add.sprite(Math.min(m.x1, m.x2), Math.min(m.y1, m.y2), 'fx-tracer').setOrigin(0, 0);
+    if (line.setScale) line.setScale(horiz ? len / 2 : 0.6, horiz ? 0.6 : len / 2);
+    line.setDepth(1e6);
+    this.effects.push({ sprite: line, life: 0.12, max: 0.12 });
+    if (m.b) {
+      const boom = this.add.sprite(m.x2, m.y2, 'fx-boom').setOrigin(0.5, 0.5);
+      if (boom.setScale) boom.setScale(1.9);
+      boom.setDepth(1e6);
+      this.effects.push({ sprite: boom, life: 0.45, max: 0.45 });
+      const cam = this.cameras.main;
+      if (cam.shake && Math.hypot(m.x2 - this.state.x, m.y2 - this.state.y) < 160) cam.shake(150, 0.006);
+    }
+  }
+
+  updateEffects(dt) {
+    for (let i = this.effects.length - 1; i >= 0; i--) {
+      const e = this.effects[i];
+      e.life -= dt;
+      if (e.life <= 0) {
+        e.sprite.destroy();
+        this.effects.splice(i, 1);
+      } else {
+        e.sprite.setAlpha(e.life / e.max);
+      }
+    }
   }
 
   /** 頭の上の「犯罪者」表示（自分と、近くの人） */
@@ -494,7 +555,7 @@ export class WorldScene extends Phaser.Scene {
 
   setStatus(s) {
     this.status = s;
-    if (s !== 'online') this.remotes.clear();
+    if (s !== 'online') { this.remotes.clear(); this.animals.clear(); }
     this.updateHud();
   }
 
@@ -516,10 +577,14 @@ export class WorldScene extends Phaser.Scene {
     const dt = delta / 1000;
     if (this.dead) {
       this.remotes.update(dt);
+      this.animals.update(dt);
+      this.updateEffects(dt);
       this.updateTags();
       return;
     }
     this.updateSlash(dt);
+    this.animals.update(dt);
+    this.updateEffects(dt);
     // オフライン：生存の数値を手元で計算する
     if (!this.net && this.localStats) {
       const cause = tickSurvival(this.localStats, dt);
@@ -538,8 +603,10 @@ export class WorldScene extends Phaser.Scene {
     }
     // 走る：スタミナがあるときだけ。オンラインでもサーバーと同じ計算で先に動かす（サーバーの値で補正）
     const stam = this.net ? this.predStamina : this.localStats;
-    const run = wantRun && canRun(stam);
-    this.state = stepMovement(this.state, { ...input, run }, dt, this.terrain);
+    const veh = this.vehicleNow();
+    const run = !veh && wantRun && canRun(stam); // 乗り物に乗っている間は走れない
+    this.state = stepMovement(this.state, { ...input, run, mul: veh ? veh.mul : 1 }, dt, this.terrain);
+    this.vehicleSprite = drawVehicle(this, this.vehicleSprite, veh ? veh.code : 0, this.state.facing, this.state.x, this.state.y);
     tickStamina(stam, run && this.state.moving, dt);
     if (this.net && this.lifeUI) this.lifeUI.setStamina(stam.stamina);
     if (this.ui.run) this.ui.run.classList.toggle('tired', !!stam.exhausted);
@@ -548,7 +615,7 @@ export class WorldScene extends Phaser.Scene {
 
     // 歩きアニメーション
     let frame = 0;
-    if (this.state.moving) {
+    if (this.state.moving && !veh) {
       this.walkTime += dt;
       frame = WALK_CYCLE[Math.floor(this.walkTime * WALK_FPS) % WALK_CYCLE.length];
     } else {

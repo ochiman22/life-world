@@ -9,7 +9,8 @@ import { addItem, spaceFor } from './inventory.js';
 // 仮の値：採集できる回数・再生までの秒数
 export const GATHERABLE = {
   [T.TREE]: { item: 'wood', yields: 3, after: T.FOREST, regrowSec: 600 },
-  [T.BOULDER]: { item: 'stone', yields: 3, after: T.ROCKY, regrowSec: 900 },
+  // 岩：ときどき鉄鉱石が出る（2割）
+  [T.BOULDER]: { item: 'stone', yields: 3, after: T.ROCKY, regrowSec: 900, extra: { chance: 0.2, pick: [['iron_ore', 1]] } },
   [T.BUSH]: { item: 'berry', yields: 2, after: T.GRASS, regrowSec: 300 },
   // 草むら：草が取れ、ときどき種が出る（小麦 6割・にんじん 4割）
   [T.TALL_GRASS]: {

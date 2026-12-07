@@ -37,7 +37,8 @@ export function stepMovement(state, input, dtSec, terrain = null) {
   const dt = clamp(Number.isFinite(dtSec) ? dtSec : 0, 0, MAX_STEP_SEC);
   const dir = normalizeInput(input.x, input.y);
   // 走るかどうかは呼び出し側がスタミナを見て決める（input.run）
-  const speed = PLAYER_SPEED_TILES * TILE_SIZE * (input.run ? RUN_MULTIPLIER : 1);
+  // 乗り物は input.mul（自転車1.8倍・車2.8倍）。乗っている間は走れない
+  const speed = PLAYER_SPEED_TILES * TILE_SIZE * (input.mul > 1 ? input.mul : input.run ? RUN_MULTIPLIER : 1);
   const nx = clamp(state.x + dir.x * speed * dt, PLAYER_RADIUS_PX, WORLD_PX - PLAYER_RADIUS_PX);
   const ny = clamp(state.y + dir.y * speed * dt, PLAYER_RADIUS_PX, WORLD_PX - PLAYER_RADIUS_PX);
 

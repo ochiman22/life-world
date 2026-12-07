@@ -4,6 +4,7 @@ import { RECIPES, canAfford } from '../../shared/crafting.js';
 import { ITEMS, itemName } from '../../shared/items.js';
 import { countItem } from '../../shared/inventory.js';
 import { itemIconUrl } from './itemIcons.js';
+import { JOBS } from '../../shared/jobs.js';
 
 export class CraftUI {
   /**
@@ -13,6 +14,7 @@ export class CraftUI {
     this.el = el;
     this.onCraft = null;     // (recipeId) => void  ワールド画面が設定する
     this.provider = null;    // () => ({inv, nearBench})  ワールド画面が設定する
+    this.job = null;         // 自分の職業（職業専用のレシピの判定）
     const toggle = (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -42,10 +44,15 @@ export class CraftUI {
     this.el.bench.dataset.near = nearBench ? '1' : '0';
     const list = this.el.list;
     list.textContent = '';
-    for (const r of RECIPES) {
+    // 自分の職業のレシピを先に、他の職業専用のレシピは最後に（作れない）
+    const mine = (r) => !r.job || r.job === this.job;
+    const sorted = [...RECIPES.filter((r) => r.job && mine(r)), ...RECIPES.filter((r) => !r.job), ...RECIPES.filter((r) => !mine(r))];
+    for (const r of sorted) {
       const row = document.createElement('div');
       row.className = 'recipe';
-      const ok = canAfford(inv, r) && (!r.bench || nearBench);
+      const locked = !mine(r);
+      if (locked) row.classList.add('locked');
+      const ok = !locked && canAfford(inv, r) && (!r.bench || nearBench);
 
       const icon = document.createElement('img');
       icon.src = itemIconUrl(r.out[0]);
@@ -66,7 +73,7 @@ export class CraftUI {
       }
       const hint = document.createElement('div');
       hint.className = 'rhint';
-      hint.textContent = describe(r.out[0]);
+      hint.textContent = locked ? `${JOBS[r.job].name}だけが作れる` : describe(r.out[0]);
       body.append(name, need, hint);
 
       const btn = document.createElement('button');
@@ -100,6 +107,13 @@ function describe(id) {
     wood_wall: '置ける壁（通れない）',
     stone_wall: '置ける丈夫な壁（通れない）',
     door: '置ける扉（通れる。鍵は今後）',
+    fuel: '車の燃料（1つで約90秒走れる）',
+    rifle: '手に持って攻撃ボタンで撃つ（8マス先まで・ダメージ30・弾を使う）',
+    ammo: '猟銃の弾',
+    grenade_launcher: '撃つと当たった所で爆発する（まわりにダメージ40）',
+    grenade: 'グレネードランチャーの弾',
+    bicycle: '手に持つと乗れる（1.8倍の速さ・疲れない）',
+    car: '手に持つと乗れる（2.8倍の速さ・燃料を使う）',
   };
   return text[id] || '';
 }

@@ -24,7 +24,7 @@ export const BUILDABLE = new Set([T.GRASS, T.TALL_GRASS, T.FOREST, T.SAND, T.ROC
 export const ACTION_LABELS = {
   gather: '採集', harvest: '収穫', water: '水やり', plant: '種まき', till: '耕す',
   drink: '飲む', scoop: 'くむ', scoop_salt: 'くむ', salt: '飲む', growing: '様子',
-  place: '置く', break: '壊す', boil: '煮沸',
+  place: '置く', break: '壊す', boil: '煮沸', cook: '焼く',
 };
 
 const toolOf = (held) => (held && ITEMS[held] ? ITEMS[held].tool || null : null);
@@ -41,6 +41,7 @@ export function frontAction({ terrain, farm, stats, x, y, facing, held = null })
   const tool = toolOf(held);
 
   if (type === T.CAMPFIRE && held === 'saltwater') return { kind: 'boil', tx, ty };
+  if (type === T.CAMPFIRE && held && ITEMS[held] && ITEMS[held].cook) return { kind: 'cook', tx, ty, item: held };
   if (STRUCTURE_TILES.has(type) && (!held || tool)) return { kind: 'break', tx, ty };
   if (isGatherable(type)) return { kind: 'gather', tx, ty };
   if (type === T.FARMLAND) {
@@ -223,6 +224,22 @@ export function performAction(ctx) {
       removeItems(inv, 'saltwater', k);
       gain('water', k);
       out.notices.push({ c: 'boiled' });
+      return out;
+    }
+
+    case 'cook': {
+      const from = front.item;
+      const to = ITEMS[from].cook;
+      const n = countItem(inv, from);
+      const room = spaceFor({ slots: inv.slots.map((x) => (x && x.id === from ? null : x)) }, to);
+      const k = Math.min(n, room);
+      if (k < 1) {
+        out.notices.push({ c: 'inv_full' });
+        return out;
+      }
+      removeItems(inv, from, k);
+      gain(to, k);
+      out.notices.push({ c: 'cooked', i: to });
       return out;
     }
 

@@ -22,12 +22,12 @@ export const JOBS = {
     desc: '犯罪者への攻撃力1.5倍。キラーの札も見える（のちに逮捕・刑務所）',
   },
   hunter: {
-    name: 'ハンター', ready: false,
-    desc: '銃や罠の名人。動物やモンスターを狩る（準備中）',
+    name: 'ハンター', ready: true,
+    desc: '銃・弾・グレネードランチャーを作れる。銃のダメージ1.25倍、弾が減りにくい、獲物の肉+1',
   },
   inventor: {
-    name: '発明家', ready: false,
-    desc: '自転車や車などの乗り物を作れる（準備中）',
+    name: '発明家', ready: true,
+    desc: '自転車・車を作れる。自分の車は燃料が2倍もつ',
   },
 };
 

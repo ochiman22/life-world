@@ -21,15 +21,14 @@ function face(world, a, b) {
   }
 }
 
-test('職業：選ぶまでは動けず攻撃もできない。準備中の職業は選べない', () => {
-  const world = new World({ seed: 42 });
+test('職業：選ぶまでは動けず攻撃もできない。ない職業は選べない', () => {
+  const world = new World({ seed: 42, wildlife: false });
   const a = world.join({ accountId: 'a' });
   assert.equal(a.job, null);
   const x0 = a.x;
   world.setInput(a.id, 1, 0);
   world.tick(1);
   assert.equal(a.x, x0);
-  assert.deepEqual(world.pickJob(a.id, 'hunter')[0], { t: 'notice', c: 'job_full' });
   assert.deepEqual(world.pickJob(a.id, 'nope')[0], { t: 'notice', c: 'job_full' });
   assert.deepEqual(world.pickJob(a.id, 'farmer'), [{ t: 'job', j: 'farmer' }]);
   assert.deepEqual(world.pickJob(a.id, 'killer'), []); // 一度決めたら変えられない
@@ -37,7 +36,7 @@ test('職業：選ぶまでは動けず攻撃もできない。準備中の職�
 });
 
 test('職業：キラーは1サーバー10人まで（眠っている体も数える）', () => {
-  const world = new World({ seed: 42 });
+  const world = new World({ seed: 42, wildlife: false });
   for (let i = 0; i < JOBS.killer.cap; i++) {
     const p = world.join({ accountId: 'k' + i });
     assert.equal(world.pickJob(p.id, 'killer')[0].t, 'job');
@@ -52,7 +51,7 @@ test('職業：キラーは1サーバー10人まで（眠っている体も数�
 });
 
 test('キラーの罪の札は警官にしか見えない。キラー以外の罪は全員に見える', () => {
-  const world = new World({ seed: 42 });
+  const world = new World({ seed: 42, wildlife: false });
   const make = (acc, job) => { const p = world.join({ accountId: acc }); world.pickJob(p.id, job); return p; };
   const killer = make('k', 'killer');
   const victim = make('v', 'citizen');
@@ -79,7 +78,7 @@ test('キラーの罪の札は警官にしか見えない。キラー以外の�
 });
 
 test('警官は犯罪者に1.5倍。市民は減りが遅い。農家は収穫2倍', () => {
-  const world = new World({ seed: 42 });
+  const world = new World({ seed: 42, wildlife: false });
   const make = (acc, job) => { const p = world.join({ accountId: acc }); world.pickJob(p.id, job); return p; };
   const cop = make('c', 'police');
   const crook = make('x', 'citizen');
@@ -96,7 +95,7 @@ test('警官は犯罪者に1.5倍。市民は減りが遅い。農家は収穫2�
 });
 
 test('通信：職業を選ぶまでは選択画面の情報が届き、選ぶと job が返る', async () => {
-  const srv = await createServer({ port: 0, store: new MemoryStore(), log: () => {} });
+  const srv = await createServer({ port: 0, wildlife: false, store: new MemoryStore(), log: () => {} });
   const ws = new WebSocket(`ws://localhost:${srv.port}/ws`);
   const msgs = [];
   const waitFor = (pred) => new Promise((res) => {

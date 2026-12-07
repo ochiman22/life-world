@@ -3,6 +3,7 @@
 
 import { codeToFacing } from '../../shared/protocol.js';
 import { createCharacterTextures, charTextureKey, FACINGS, FRAMES, CHAR_ORIGIN_Y } from './characterTextures.js';
+import { vehicleKey } from '../world/wildlifeArt.js';
 
 const FOLLOW_SPEED = 12;  // 目標位置へ追いつく速さ
 const SNAP_DIST = 64;     // これ以上離れていたら瞬間移動させる
@@ -21,7 +22,7 @@ export class RemotePlayers {
     if (msg.enter) for (const e of msg.enter) this.looks.set(e.id, e.look);
     if (msg.leave) for (const id of msg.leave) this.remove(id);
 
-    for (const [id, x, y, f, m, z, k] of msg.p) {
+    for (const [id, x, y, f, m, z, k, v] of msg.p) {
       let r = this.players.get(id);
       if (!r) {
         const look = this.looks.get(id);
@@ -33,6 +34,7 @@ export class RemotePlayers {
       r.facing = codeToFacing(f);
       r.moving = m === 1;
       r.criminal = k === 1;
+      r.vehicle = v || 0;
       // 眠っている（ログアウト中で世界に残っている）キャラは薄く表示する
       const sleeping = z === 1;
       if (r.sleeping !== sleeping) {
@@ -57,6 +59,7 @@ export class RemotePlayers {
     this.looks.delete(id);
     if (!r) return;
     r.sprite.destroy();
+    if (r.veh) r.veh.destroy();
     for (const f of FACINGS) for (const fr of FRAMES) this.scene.textures.remove(charTextureKey(r.texId, f, fr));
     this.players.delete(id);
   }
@@ -93,12 +96,36 @@ export class RemotePlayers {
       } else {
         r.walk = 0;
       }
-      const key = charTextureKey(r.texId, r.facing, frame);
+      const key = charTextureKey(r.texId, r.facing, r.vehicle ? 0 : frame);
       if (key !== r.key) { s.setTexture(key); r.key = key; }
+      r.veh = drawVehicle(this.scene, r.veh, r.vehicle, r.facing, s.x, s.y);
     }
   }
 
   get count() {
     return this.players.size;
   }
+}
+
+/**
+ * 乗り物の絵を人の前に重ねる（なければ消す）。更新した sprite（または null）を返す
+ * WorldScene の自分の表示でも使う
+ */
+export function drawVehicle(scene, sprite, code, facing, x, y) {
+  if (!code) {
+    if (sprite) sprite.destroy();
+    return null;
+  }
+  const key = vehicleKey(code, facing);
+  if (!sprite) {
+    sprite = scene.add.sprite(x, y, key).setOrigin(0.5, 1);
+    sprite.vkey = key;
+  }
+  if (sprite.vkey !== key) {
+    sprite.setTexture(key);
+    sprite.vkey = key;
+  }
+  sprite.setPosition(x, y + 2);
+  sprite.setDepth(y + 0.5);
+  return sprite;
 }

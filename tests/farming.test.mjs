@@ -121,7 +121,7 @@ test('何も植えていない畑は、1日たつと草地に戻る', () => {
 });
 
 test('サーバー：作物の変化を全員に知らせ、日の変わり目に育ち、保存して読み込める', () => {
-  const world = new World({ defaultJob: 'citizen', seed: 42, rng: mulberry32(3) });
+  const world = new World({ defaultJob: 'citizen', wildlife: false, seed: 42, rng: mulberry32(3) });
   let now = DAY_REAL_MS * 1000 + DAY_REAL_MS / 2; // ある日の昼
   world.now = () => now;
   const p = world.join();
@@ -154,7 +154,7 @@ test('サーバー：作物の変化を全員に知らせ、日の変わり目�
 
   // 保存して別のワールドに読み込む
   const saved = JSON.parse(JSON.stringify(world.serializeWorld()));
-  const again = new World({ defaultJob: 'citizen', seed: 42 });
+  const again = new World({ defaultJob: 'citizen', wildlife: false, seed: 42 });
   again.loadWorld(saved);
   assert.deepEqual(again.farm.cropAt(spot[0] + 1, spot[1]), { c: 'wheat', s: 1, w: false });
   assert.equal(again.terrain.tileAt(spot[0] + 1, spot[1]), T.FARMLAND);

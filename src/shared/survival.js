@@ -28,6 +28,8 @@ export const DEATH_CAUSES = {
   dehydration: '脱水',
   vanished: '消滅（7日間ログインしなかった）',
   killed: '他のプレイヤーに殺された',
+  animal: '動物に襲われた',
+  zombie: 'ゾンビに襲われた',
 };
 
 export function createStats() {
