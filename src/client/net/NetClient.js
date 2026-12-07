@@ -123,8 +123,12 @@ export class NetClient {
   }
 
   /** 攻撃（slot = 手に持っている枠。-1 は素手） */
-  attack(slot = -1) {
-    if (this.joined) this.raw({ t: 'atk', s: slot });
+  attack(slot = -1, target = null, facing = null) {
+    if (!this.joined) return;
+    const m = { t: 'atk', s: slot };
+    if (target) m.tg = target;
+    if (facing) m.f = facing;
+    this.raw(m);
   }
 
   /** 持ち物の入れ替え・装備（-1 は装備欄） */

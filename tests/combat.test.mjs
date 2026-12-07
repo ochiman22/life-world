@@ -154,3 +154,24 @@ test('眠っているキャラも殺せる。次にログインすると死亡�
     await srv.close();
   }
 });
+
+test('走りながら：画面で狙った相手は、通信の遅れの分まで離れていても当たる。遠すぎる相手には当たらない', () => {
+  const world = new World({ seed: 42, defaultJob: 'citizen', wildlife: false });
+  const a = world.join({ accountId: 'alice' });
+  const b = world.join({ accountId: 'bob' });
+  const t = world.terrain;
+  let spot = null;
+  for (let y = 40; y < 250 && !spot; y++) for (let x = 40; x < 250 && !spot; x++) {
+    if ([0, 1, 2, 3].every((d) => t.tileAt(x + d, y) === T.GRASS) && !world.isSafeAt({ x: x * 16, y: y * 16 })) spot = [x, y];
+  }
+  Object.assign(a, { x: spot[0] * 16 + 8, y: spot[1] * 16 + 8, facing: 'down' });
+  Object.assign(b, { x: a.x + 45, y: a.y }); // サーバーの位置では届かない（45px）
+  assert.equal(world.attack(a.id, 1_000_000, -1).all.length, 0);
+  // 画面では右を向いて目の前にいた（tg と f を送る）→ 当たる
+  const out = world.attack(a.id, 1_001_000, -1, { tg: b.id, f: 'right' });
+  assert.equal(out.all[0].id, b.id);
+  assert.equal(a.facing, 'right');
+  // 遠すぎる（80px）ならうそとみなして当たらない
+  b.x = a.x + 80;
+  assert.equal(world.attack(a.id, 1_002_000, -1, { tg: b.id, f: 'right' }).all.length, 0);
+});

@@ -20,12 +20,12 @@ import { gameClock } from '../src/shared/time.js';
 import { STARTING_ITEMS, ITEMS } from '../src/shared/items.js';
 import { Wildlife } from './Wildlife.js';
 import { ANIMALS } from '../src/shared/animals.js';
-import { aimShot, inBlast, HUNTER_GUN_DAMAGE, HUNTER_AMMO_SAVE } from '../src/shared/weapons.js';
-import { MELEE_RANGE_PX } from '../src/shared/combat.js';
+import { aimShot, clearLine, inBlast, HUNTER_GUN_DAMAGE, HUNTER_AMMO_SAVE } from '../src/shared/weapons.js';
+import { MELEE_RANGE_PX, LAG_ALLOW_PX, pickMeleeTarget } from '../src/shared/combat.js';
 import { countItem, moveItem, isEquippable } from '../src/shared/inventory.js';
 import { removeItems } from '../src/shared/crafting.js';
 import { createStats, tickSurvival, tickStamina, canRun, useItem, packStats } from '../src/shared/survival.js';
-import { MAX_PLAYERS, VIEW_TILES, facingToCode } from '../src/shared/protocol.js';
+import { MAX_PLAYERS, VIEW_TILES, facingToCode, FACING_CODES } from '../src/shared/protocol.js';
 import { isInSafeZone } from '../src/shared/outposts.js';
 
 const VIEW_PX = VIEW_TILES * TILE_SIZE;
@@ -260,21 +260,24 @@ export class World {
    * @returns {{self: object[], all: object[], deaths: object[]}}
    *   deaths: 殺された人（tick の deaths と同じ形。online=false なら眠っていたキャラ）
    */
-  attack(id, nowMs, slot = -1) {
+  attack(id, nowMs, slot = -1, hint = {}) {
     const out = { self: [], all: [], deaths: [] };
     const p = this.players.get(id);
     if (!p || !p.online || !p.job || nowMs < (p.nextAttackAt || 0)) return out;
+    // 向き：画面での向きを使う（サーバーの向きは少し遅れていることがある）
+    if (hint && FACING_CODES.includes(hint.f)) p.facing = hint.f;
+    hint = hint || {};
     // 使う武器：装備欄の武器。空なら手に持っている武器（なければ素手）
     const i = Number.isInteger(slot) && slot >= 0 && slot < p.inv.slots.length ? slot : -1;
     const inHand = i >= 0 && p.inv.slots[i] && isEquippable(p.inv.slots[i].id) ? p.inv.slots[i].id : null;
     const held = p.inv.weapon ? p.inv.weapon.id : inHand;
     const def = held ? ITEMS[held] : null;
-    if (def && def.gun) return this.shoot(p, def.gun, nowMs, out);
+    if (def && def.gun) return this.shoot(p, def.gun, nowMs, out, hint);
     p.nextAttackAt = nowMs + ATTACK_COOLDOWN_MS;
     p.lastAttackAt = nowMs;
 
-    // 一番近い相手（人か動物）。真正面でなくても、前の方の近くにいれば当たる（狙いの補助）
-    const best = this.meleeTarget(p);
+    // 相手：画面で狙った相手（通信の遅れの分まで許す）。なければサーバーの位置で一番近い相手
+    const best = this.hintedTarget(p, hint.tg, MELEE_RANGE_PX + LAG_ALLOW_PX) || this.meleeTarget(p);
     if (!best) return out;
     if (best.animal) {
       if (this.isSafeAt(p)) { out.self.push({ t: 'notice', c: 'safe_zone' }); return out; }
@@ -291,24 +294,30 @@ export class World {
     return out;
   }
 
-  /** 近接攻撃の相手：体の中心から22px以内で、向いている側（横60度くらいまで）の一番近い人か動物 */
+  /** 攻撃が当たりうる相手の一覧（{x, cy, player} か {x, cy, animal}） */
+  attackCandidates(p, rangePx) {
+    const out = [];
+    for (const o of this.players.values()) {
+      if (o !== p && Math.abs(o.x - p.x) <= rangePx && Math.abs(o.y - p.y) <= rangePx) out.push({ x: o.x, cy: o.y - 6, player: o, id: o.id });
+    }
+    for (const a of this.wildlife.near(p.x, p.y, rangePx)) out.push({ x: a.x, cy: a.y - 4, animal: a, id: a.id });
+    return out;
+  }
+
+  /** 近接攻撃の相手（サーバーの位置で決める） */
   meleeTarget(p) {
-    const [fx, fy] = { down: [0, 1], up: [0, -1], left: [-1, 0], right: [1, 0] }[p.facing] || [0, 1];
-    const cx = p.x;
-    const cy = p.y - 6;
-    let best = null;
-    let bestD = Infinity;
-    const consider = (x, y, ref) => {
-      const vx = x - cx;
-      const vy = y - cy;
-      const d = Math.hypot(vx, vy);
-      if (d > MELEE_RANGE_PX) return;
-      if (d >= 1 && (vx * fx + vy * fy) / d < 0.45) return; // 後ろや真横の相手には当たらない
-      if (d < bestD) { best = ref; bestD = d; }
-    };
-    for (const o of this.players.values()) if (o !== p) consider(o.x, o.y - 6, { player: o });
-    for (const a of this.wildlife.near(p.x, p.y, 40)) consider(a.x, a.y - 4, { animal: a });
-    return best;
+    return pickMeleeTarget(p.x, p.y, p.facing, this.attackCandidates(p, 40));
+  }
+
+  /**
+   * 画面で狙った相手（hint.tg）を使えるか確かめる。遠すぎる・いない相手なら null
+   * @param {number} maxPx 体の中心どうしの距離の上限
+   */
+  hintedTarget(p, tg, maxPx) {
+    if (typeof tg !== 'string') return null;
+    const c = this.attackCandidates(p, maxPx + 20).find((x) => x.id === tg);
+    if (!c) return null;
+    return Math.hypot(c.x - p.x, c.cy - (p.y - 6)) <= maxPx ? c : null;
   }
 
   /** 人に当たった（罪・死亡の判定も） */
@@ -347,7 +356,7 @@ export class World {
   }
 
   /** 銃を撃つ（弾を1つ使う。ハンターは半分の確率で使わない） */
-  shoot(p, gun, nowMs, out) {
+  shoot(p, gun, nowMs, out, hint = {}) {
     p.nextAttackAt = nowMs + gun.cooldownMs;
     if (this.isSafeAt(p)) { out.self.push({ t: 'notice', c: 'safe_zone' }); return out; }
     if (countItem(p.inv, gun.ammo) < 1) { out.self.push({ t: 'notice', c: 'no_ammo', i: gun.ammo }); return out; }
@@ -362,7 +371,18 @@ export class World {
       targets.push({ x: o.x, cy: o.y - 6, player: o });
     }
     for (const a of this.wildlife.near(p.x, p.y, (gun.rangeTiles + 2) * TILE_SIZE)) targets.push({ x: a.x, cy: a.y - 4, animal: a });
-    const r = aimShot(p, gun.rangeTiles, targets, this.terrain); // 向いている方向の近くの相手を自動で狙う
+    // 画面で狙った相手がいて、届く距離・壁越しでなければその相手を撃つ。なければ自動で狙う
+    let r = null;
+    const want = typeof hint.tg === 'string' ? targets.find((t) => (t.player ? t.player.id : t.animal.id) === hint.tg) : null;
+    if (want) {
+      const x1 = p.x;
+      const y1 = p.y - 8;
+      const d = Math.hypot(want.x - x1, want.cy - y1);
+      if (d <= gun.rangeTiles * TILE_SIZE + LAG_ALLOW_PX && clearLine(x1, y1, want.x, want.cy, this.terrain)) {
+        r = { x1, y1, x2: want.x, y2: want.cy, hit: want };
+      }
+    }
+    if (!r) r = aimShot(p, gun.rangeTiles, targets, this.terrain); // 向いている方向の近くの相手を自動で狙う
     out.all.push({ t: 'shot', by: p.id, x1: round1(r.x1), y1: round1(r.y1), x2: round1(r.x2), y2: round1(r.y2), b: gun.blastPx ? 1 : 0 });
     const victims = gun.blastPx ? inBlast(r.x2, r.y2, gun.blastPx, targets) : r.hit ? [r.hit] : [];
     const base = gun.damage * (hunter ? HUNTER_GUN_DAMAGE : 1);

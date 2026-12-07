@@ -21,7 +21,8 @@ import { Regrowth, GATHER_COOLDOWN_MS } from '../../shared/gather.js';
 import { frontAction, performAction, ACTION_LABELS } from '../../shared/actions.js';
 import { Farm, unpackCrop } from '../../shared/farming.js';
 import { craft, nearWorkbench } from '../../shared/crafting.js';
-import { attackPoint, ATTACK_COOLDOWN_MS } from '../../shared/combat.js';
+import { attackPoint, ATTACK_COOLDOWN_MS, pickMeleeTarget } from '../../shared/combat.js';
+import { aimShot } from '../../shared/weapons.js';
 import { gameClock, darkness, phaseName } from '../../shared/time.js';
 import { addItem } from '../../shared/inventory.js';
 import { STARTING_ITEMS } from '../../shared/items.js';
@@ -379,7 +380,27 @@ export class WorldScene extends Phaser.Scene {
       this.showSlash();
       this.sfx('swing');
     }
-    if (this.net) this.net.attack(this.invUI ? this.invUI.selected : -1);
+    if (this.net) {
+      // 自分の画面で狙った相手を一緒に送る（走りながらでも、見たとおりに当たるように）
+      const target = this.screenTarget(held);
+      this.net.attack(this.invUI ? this.invUI.selected : -1, target ? target.id : null, this.state.facing);
+    }
+  }
+
+  /** 画面に見えている位置で、攻撃が当たる相手を選ぶ（サーバーと同じ決め方） */
+  screenTarget(weapon) {
+    const cands = [];
+    for (const [id, r] of this.remotes.players) cands.push({ id, x: r.sprite.x, cy: r.sprite.y - 6 });
+    for (const [id, a] of this.animals.list) {
+      const y = a.kind === 'zombie' ? a.sprite.y : a.sprite.y - 2;
+      cands.push({ id, x: a.sprite.x, cy: y - 4 });
+    }
+    const gun = weapon && ITEMS[weapon] ? ITEMS[weapon].gun : null;
+    if (gun) {
+      const r = aimShot(this.state, gun.rangeTiles, cands, this.terrain);
+      return r.hit || null;
+    }
+    return pickMeleeTarget(this.state.x, this.state.y, this.state.facing, cands);
   }
 
   /** 攻撃のエフェクト（向いている方向に白い弧） */

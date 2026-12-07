@@ -2,6 +2,7 @@
 import { ANIMAL_BY_CODE } from '../../shared/animals.js';
 import { registerWildlifeTextures, animalKey } from '../world/wildlifeArt.js';
 import { charTextureKey, CHAR_ORIGIN_Y } from './characterTextures.js';
+import { LEAD_SEC } from './RemotePlayers.js';
 
 const FOLLOW_SPEED = 10;
 const SNAP_DIST = 64;
@@ -28,8 +29,20 @@ export class Animals {
         a = { kind, sprite, tx: x, ty: y, left: false, moving: false, walk: 0, flash: 0, key: '' };
         this.list.set(id, a);
       }
-      a.tx = x;
-      a.ty = y;
+      const now = performance.now();
+      if (a.lastAt && m === 1) {
+        const dt = Math.max(0.05, (now - a.lastAt) / 1000);
+        a.vx = Math.max(-200, Math.min(200, (x - a.rx) / dt));
+        a.vy = Math.max(-200, Math.min(200, (y - a.ry) / dt));
+      } else {
+        a.vx = 0;
+        a.vy = 0;
+      }
+      a.lastAt = now;
+      a.rx = x;
+      a.ry = y;
+      a.tx = x + a.vx * LEAD_SEC; // 動いている動物は少し先に描く（遅れを減らす）
+      a.ty = y + a.vy * LEAD_SEC;
       a.left = f === 0;
       a.moving = m === 1;
     }

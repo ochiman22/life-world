@@ -8,6 +8,8 @@ import { vehicleKey } from '../world/wildlifeArt.js';
 const FOLLOW_SPEED = 12;  // 目標位置へ追いつく速さ
 const SNAP_DIST = 64;     // これ以上離れていたら瞬間移動させる
 const WALK_FPS = 8;
+// 動いている人は、届いた位置より少し先（進む向きに）に描く。通信の遅れで画面の相手が実際より後ろに見えるのを減らす
+export const LEAD_SEC = 0.12;
 const WALK_CYCLE = [1, 0, 2, 0];
 
 export class RemotePlayers {
@@ -29,8 +31,21 @@ export class RemotePlayers {
         if (!look) continue; // 外見がまだ届いていない
         r = this.add(id, look, x, y);
       }
-      r.tx = x;
-      r.ty = y;
+      // 速さ（前のスナップショットとの差から）
+      const now = performance.now();
+      if (r.lastAt && m === 1) {
+        const dt = Math.max(0.05, (now - r.lastAt) / 1000);
+        r.vx = Math.max(-200, Math.min(200, (x - r.rx) / dt));
+        r.vy = Math.max(-200, Math.min(200, (y - r.ry) / dt));
+      } else {
+        r.vx = 0;
+        r.vy = 0;
+      }
+      r.lastAt = now;
+      r.rx = x;
+      r.ry = y;
+      r.tx = x + r.vx * LEAD_SEC;
+      r.ty = y + r.vy * LEAD_SEC;
       r.facing = codeToFacing(f);
       r.moving = m === 1;
       r.criminal = k === 1;

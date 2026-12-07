@@ -157,7 +157,7 @@ export async function createServer({
         for (const m of out.self) send(ws, m);
         for (const m of out.all) broadcast(m);
       } else if (msg.t === 'atk' && player) {
-        const out = world.attack(player.id, Date.now(), msg.s);
+        const out = world.attack(player.id, Date.now(), msg.s, { tg: msg.tg, f: msg.f });
         for (const m of out.self) send(ws, m);
         for (const m of out.all) broadcast(m);
         for (const d of out.deaths) handleDeath(d);
