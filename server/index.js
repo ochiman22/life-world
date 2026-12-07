@@ -32,9 +32,10 @@ const MIME = {
   '.json': 'application/json; charset=utf-8',
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
 };
 // 配信してよいのは画面用のファイルだけ（サーバーのコードなどは見せない）
-const PUBLIC_PREFIXES = ['/index.html', '/src/'];
+const PUBLIC_PREFIXES = ['/index.html', '/src/', '/icons/', '/manifest.webmanifest', '/sw.js'];
 
 export async function createServer({
   port = PORT, world = null, store = new MemoryStore(), worldId = WORLD_ID, log = console.log, defaultJob = null,
