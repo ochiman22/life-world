@@ -61,6 +61,11 @@ function start() {
     message: document.getElementById('menuMsg'),
   });
 
+  // 画面の実際のピクセル（iPhoneなら1ポイント=3ピクセル）で描く。
+  // こうすると、絵の1ドットを画面の2〜3ピクセルで描けるので、細かく遠目の表示ができる
+  const dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
+  const deviceSize = () => [Math.round(window.innerWidth * dpr), Math.round(window.innerHeight * dpr)];
+  const [w0, h0] = deviceSize();
   const game = new Phaser.Game({
     type: Phaser.AUTO,
     parent: 'game',
@@ -68,11 +73,20 @@ function start() {
     pixelArt: true,
     roundPixels: true,
     scale: {
-      mode: Phaser.Scale.RESIZE,
-      width: window.innerWidth,
-      height: window.innerHeight,
+      mode: Phaser.Scale.NONE,
+      width: w0,
+      height: h0,
+      zoom: 1 / dpr, // 表示上の大きさは画面と同じ（CSSでも100%に固定している）
     },
     scene: [],
+  });
+  let resizeTimer = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      const [w, h] = deviceSize();
+      game.scale.resize(w, h);
+    }, 100);
   });
   game.scene.add('World', WorldScene, true, {
     controls,
@@ -86,6 +100,8 @@ function start() {
     },
     invUI,
     lifeUI,
+    dpr,
+    zoomButtons: { zoomIn: document.getElementById('zoomIn'), zoomOut: document.getElementById('zoomOut') },
     serverUrl: resolveServerUrl(),
   });
 

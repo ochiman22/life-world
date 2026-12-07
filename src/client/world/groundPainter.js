@@ -7,27 +7,35 @@ import { T } from '../../shared/terrain.js';
 
 const FLOWERS = ['#f2e7a0', '#f4f4f4', '#e79bb4', '#a9c4f2'];
 const C = {
-  grassDark: '#3f7431', grassLight: '#86c06a',
-  deep: '#1f4f8f', deepWave: '#2d64a8',
-  sea: '#2f6fb4', seaWave: '#4a8ccc', foam: '#cfe6f2',
-  sand: '#dcc993', sandDark: '#c9b47a', sandLight: '#efe0b0',
-  forest: '#447d38', forestDark: '#33682b', leaf: '#5a8f3e',
+  grassDark: '#2f5a15', grassMid: '#3d6e1c', grassLight: '#7cb447', grassTip: '#9ccc5a',
+  deep: '#1e5596', deepWave: '#2b6aad', deepDark: '#18487f',
+  sea: '#2f7cc6', seaWave: '#58a3de', seaLight: '#8cc6ee', seaDark: '#266aae', foam: '#e3f3fb',
+  sand: '#e2cd92', sandDark: '#c9b073', sandLight: '#f3e4b4',
+  forest: '#3a6e23', forestDark: '#24481a', leaf: '#5d8f2e', leafBrown: '#7a6a2e',
   trunk: '#6b4a2b', trunkDark: '#523820', canopy: '#2f7a33', canopyLight: '#4c9a45', canopyDark: '#235e27',
   rocky: '#9a8f7e', rockyDark: '#7d7365', rockyLight: '#b5aa98',
   mount: '#6e6964', mountLight: '#8a847e', mountDark: '#4f4b47', cliff: '#45413d',
-  river: '#3f86cc', riverLight: '#6aa8e0', riverBank: '#2c6aa8',
+  river: '#3a8ad0', riverLight: '#72b6ea', riverBank: '#2a6aa6',
   ford: '#7fb4d8', stone: '#a9a296', stoneDark: '#8c8579',
 };
 
 const isWater = (t) => t === T.DEEP_SEA || t === T.SEA || t === T.RIVER;
 
 // 草と森の地面は、1ドットずつ色を混ぜて（ディザ）なめらかな質感にする
-const GRASS_RGB = ['#4f8a3b', '#57943f', '#5f9d45', '#68a74c', '#73b155'].map(hexToRgb);
-const FOREST_RGB = ['#3a7031', '#407835', '#47813a', '#4f8a3e'].map(hexToRgb);
+const GRASS_RGB = ['#3b6c1d', '#447a21', '#4e8726', '#59942c', '#65a133'].map(hexToRgb);
+const FOREST_RGB = ['#2c5a1b', '#33641f', '#3a6e23', '#427828'].map(hexToRgb);
 const isGrassLike = (t) => t === T.GRASS || t === T.BUSH;
 const isForestLike = (t) => t === T.FOREST || t === T.TREE;
-// 草が少しはみ出して、境目を自然にする地面
-const SOFT_EDGE = new Set([T.SAND, T.ROCKY, T.BOULDER, T.PLAZA, T.BEACON, T.FOREST, T.TREE]);
+const SEA_RGB = ['#2f7cc6', '#2b74bb', '#3384cc'].map(hexToRgb);
+const BARE = new Set([T.SAND, T.ROCKY, T.BOULDER, T.PLAZA, T.BEACON]);
+
+/** 境目で、となりの地面の色をはみ出させるか（はみ出させる色の一覧を返す） */
+function donorFor(here, there) {
+  if (isGrassLike(there) && (BARE.has(here) || isForestLike(here))) return GRASS_RGB;
+  if (isForestLike(there) && BARE.has(here) && here !== T.PLAZA && here !== T.BEACON) return FOREST_RGB;
+  if (here === T.DEEP_SEA && there === T.SEA) return SEA_RGB;
+  return null;
+}
 
 /** 1チャンク分の地形を描いた canvas を返す */
 export function paintChunk(chunkX, chunkY, terrain) {
@@ -54,11 +62,10 @@ export function paintChunk(chunkX, chunkY, terrain) {
     }
   }
 
-  // 3) 草が隣の地面に少しはみ出す（境目をギザギザにする）
+  // 3) となりの地面が少しはみ出す（境目をギザギザにする）
   for (let ly = 0; ly < CHUNK_TILES; ly++) {
     for (let lx = 0; lx < CHUNK_TILES; lx++) {
       const type = data[ly * CHUNK_TILES + lx];
-      if (!SOFT_EDGE.has(type)) continue;
       const tx = chunkX * CHUNK_TILES + lx;
       const ty = chunkY * CHUNK_TILES + ly;
       softenEdges(ctx, lx * TILE_SIZE, ly * TILE_SIZE, tx, ty, type, terrain);
@@ -102,15 +109,13 @@ function paintSoftGround(ctx, chunkX, chunkY, data, seed) {
   ctx.putImageData(img, 0, 0);
 }
 
-/** となりが草なら、その辺に草のドットを少しはみ出させる */
+/** となりの地面の色を、その辺に沿って少しはみ出させる */
 function softenEdges(ctx, px, py, tx, ty, type, terrain) {
   const seed = terrain.seed;
-  const forestHere = isForestLike(type);
   const sides = [[0, -1], [0, 1], [-1, 0], [1, 0]];
   for (const [dx, dy] of sides) {
-    const n = terrain.tileAt(tx + dx, ty + dy);
-    // 草 → 草以外へ。森の地面へは草が、砂や岩場へは草が入り込む
-    if (!isGrassLike(n) || (forestHere && !isGrassLike(n))) continue;
+    const donor = donorFor(type, terrain.tileAt(tx + dx, ty + dy));
+    if (!donor) continue;
     for (let k = 0; k < TILE_SIZE; k++) {
       for (let depth = 0; depth < 3; depth++) {
         const x = dx === 0 ? k : dx < 0 ? depth : TILE_SIZE - 1 - depth;
@@ -119,7 +124,7 @@ function softenEdges(ctx, px, py, tx, ty, type, terrain) {
         const gy = ty * TILE_SIZE + y;
         const h = pixelHash(gx, gy, seed + 7);
         if (h > [0.75, 0.45, 0.18][depth]) continue;
-        const c = GRASS_RGB[1 + Math.floor(pixelHash(gx, gy, seed + 13) * 3)];
+        const c = donor[Math.min(donor.length - 1, 1 + Math.floor(pixelHash(gx, gy, seed + 13) * (donor.length - 1)))];
         ctx.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
         ctx.fillRect(px + x, py + y, 1, 1);
       }
@@ -148,12 +153,14 @@ function paintTile(p, r, type, tx, ty, terrain) {
   switch (type) {
     case T.DEEP_SEA:
       p(0, 0, 16, 16, C.deep);
-      if (r(3) < 0.35) p(ox - 2, oy, 4, 1, C.deepWave);
+      p((ox + 7) % 13, (oy + 9) % 15, 2, 1, C.deepDark);
+      if (r(3) < 0.55) { p(ox - 2, oy, 4, 1, C.deepWave); p(ox - 1, oy - 1, 2, 1, C.deepWave); }
       break;
 
     case T.SEA: {
       p(0, 0, 16, 16, C.sea);
-      if (r(3) < 0.4) p(ox - 2, oy, 4, 1, C.seaWave);
+      p((ox + 7) % 13, (oy + 9) % 15, 3, 1, C.seaDark);
+      if (r(3) < 0.6) { p(ox - 2, oy, 5, 1, C.seaWave); p(ox - 1, oy - 1, 3, 1, C.seaLight); }
       // 陸に接する辺に白い波
       if (!isWater(terrain.tileAt(tx, ty - 1))) p(0, 0, 16, 1, C.foam);
       if (!isWater(terrain.tileAt(tx, ty + 1))) p(0, 15, 16, 1, C.foam);
@@ -213,6 +220,7 @@ function paintTile(p, r, type, tx, ty, terrain) {
     case T.RIVER:
       p(0, 0, 16, 16, C.river);
       p(ox - 2, oy, 4, 1, C.riverLight);
+      p(ox - 1, oy - 1, 2, 1, C.seaLight);
       if (r(3) < 0.5) p((ox + 6) % 12, (oy + 7) % 14 + 1, 3, 1, C.riverLight);
       if (!isWater(terrain.tileAt(tx, ty - 1)) && terrain.tileAt(tx, ty - 1) !== T.FORD) p(0, 0, 16, 1, C.riverBank);
       if (!isWater(terrain.tileAt(tx - 1, ty)) && terrain.tileAt(tx - 1, ty) !== T.FORD) p(0, 0, 1, 16, C.riverBank);
@@ -241,18 +249,31 @@ function paintTile(p, r, type, tx, ty, terrain) {
 }
 
 function paintGrass(p, r, tx, ty, seed, ox, oy) {
-  // 地面の色は paintSoftGround で塗ってある。ここでは草の束や花だけ
+  // 地面の色は paintSoftGround で塗ってある。ここでは草の葉・草むら・花を描き込む
+  for (let i = 0; i < 7; i++) {
+    const x = Math.floor(r(20 + i) * 15);
+    const y = Math.floor(r(40 + i) * 14) + 1;
+    const len = 1 + Math.floor(r(60 + i) * 2);
+    p(x, y, 1, len, i % 3 === 0 ? C.grassMid : C.grassDark);
+    if (i % 2 === 0) p(x, y - 1, 1, 1, C.grassTip);
+  }
   const k = r(4);
-  if (k < 0.035) {
-    p(ox, oy, 2, 2, FLOWERS[Math.floor(r(5) * FLOWERS.length)]);
+  if (k < 0.025) {
+    // 小さな花
+    const col = FLOWERS[Math.floor(r(5) * FLOWERS.length)];
     p(ox, oy + 2, 1, 2, C.grassDark);
-  } else if (k < 0.22) {
-    p(ox, oy, 1, 3, C.grassDark);
-    p(ox + 2, oy - 1, 1, 4, C.grassDark);
-    p(ox + 4, oy + 1, 1, 2, C.grassDark);
-  } else if (k < 0.32) {
-    p(ox, oy, 1, 1, C.grassLight);
-    p(ox + 3, oy + 2, 1, 1, C.grassLight);
+    p(ox - 1, oy + 1, 3, 1, col);
+    p(ox, oy, 1, 3, col);
+    p(ox, oy + 1, 1, 1, '#f6d34a');
+  } else if (k < 0.2) {
+    // 草むら（Vの字に開いた葉）
+    p(ox, oy, 1, 4, C.grassDark);
+    p(ox - 1, oy + 1, 1, 3, C.grassDark);
+    p(ox + 1, oy + 1, 1, 3, C.grassDark);
+    p(ox - 2, oy + 2, 1, 2, C.grassMid);
+    p(ox + 2, oy + 2, 1, 2, C.grassMid);
+    p(ox, oy - 1, 1, 1, C.grassTip);
+    p(ox - 1, oy, 1, 1, C.grassLight);
   }
 }
 
@@ -269,9 +290,13 @@ function paintRocky(p, r, ox, oy) {
 
 function paintForestFloor(p, r, ox, oy) {
   // 地面の色は paintSoftGround で塗ってある。ここでは落ち葉や草だけ
-  p(ox, oy, 1, 3, C.forestDark);
-  p(ox + 2, oy - 1, 1, 3, C.forestDark);
+  for (let i = 0; i < 5; i++) {
+    const x = Math.floor(r(20 + i) * 15);
+    const y = Math.floor(r(40 + i) * 14) + 1;
+    p(x, y, 1, 2, C.forestDark);
+  }
   if (r(4) < 0.5) p((ox + 6) % 13 + 1, (oy + 8) % 13 + 1, 2, 1, C.leaf);
+  if (r(5) < 0.3) p((ox + 3) % 13 + 1, (oy + 2) % 13 + 1, 2, 1, C.leafBrown);
 }
 
 

@@ -20,27 +20,33 @@ export class ChunkRenderer {
     ensureObjectTextures(scene);
   }
 
-  /** ワールド座標(px)を中心に、必要なチャンクを読み込む */
-  update(worldX, worldY) {
-    const cx = Math.floor(worldX / CHUNK_PX);
-    const cy = Math.floor(worldY / CHUNK_PX);
-    const center = cx + ',' + cy;
-    if (center === this.lastCenter) return;
-    this.lastCenter = center;
+  /**
+   * 見えている範囲（＋少しの余裕）のチャンクを読み込み、離れたものを破棄する
+   * @param {number} worldX 画面の中心(px)
+   * @param {number} worldY
+   * @param {{w: number, h: number}} [half] 見えている範囲の半分の大きさ(px)。なければ周囲1チャンク
+   */
+  update(worldX, worldY, half = null) {
+    const margin = TILE_SIZE * 6;
+    const hw = half ? half.w + margin : CHUNK_PX * CHUNK_LOAD_RADIUS;
+    const hh = half ? half.h + margin : CHUNK_PX * CHUNK_LOAD_RADIUS;
+    const x0 = Math.max(0, Math.floor((worldX - hw) / CHUNK_PX));
+    const x1 = Math.min(WORLD_CHUNKS - 1, Math.floor((worldX + hw) / CHUNK_PX));
+    const y0 = Math.max(0, Math.floor((worldY - hh) / CHUNK_PX));
+    const y1 = Math.min(WORLD_CHUNKS - 1, Math.floor((worldY + hh) / CHUNK_PX));
+    const range = `${x0},${x1},${y0},${y1}`;
+    if (range === this.lastCenter) return;
+    this.lastCenter = range;
 
-    const R = CHUNK_LOAD_RADIUS;
-    for (let dy = -R; dy <= R; dy++) {
-      for (let dx = -R; dx <= R; dx++) {
-        const x = cx + dx;
-        const y = cy + dy;
-        if (x < 0 || y < 0 || x >= WORLD_CHUNKS || y >= WORLD_CHUNKS) continue;
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
         if (!this.loaded.has(chunkKey(x, y))) this.load(x, y);
       }
     }
     // 1チャンク分の余裕を持たせて破棄（境目を往復したときの読み直しを防ぐ）
     for (const key of [...this.loaded.keys()]) {
       const [x, y] = key.split('-').slice(1).map(Number);
-      if (Math.abs(x - cx) > R + 1 || Math.abs(y - cy) > R + 1) this.unload(key);
+      if (x < x0 - 1 || x > x1 + 1 || y < y0 - 1 || y > y1 + 1) this.unload(key);
     }
   }
 

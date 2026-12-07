@@ -49,6 +49,28 @@ export class WorldScene extends Phaser.Scene {
     this.invUI = data.invUI;
     this.lifeUI = data.lifeUI;
     this.serverUrl = data.serverUrl;
+    this.dpr = data.dpr || 1;
+    this.zoomButtons = data.zoomButtons || {};
+  }
+
+  /** 見え方の大きさ：絵の1ドットを画面の何ピクセルで描くか（整数にしてドットを崩さない） */
+  setupZoom() {
+    const cssMin = Math.min(window.innerWidth, window.innerHeight);
+    const target = cssMin < 600 ? 11 : 26; // 1マスを画面上で約何ポイントにするか（スマホは遠目）
+    const auto = Math.max(1, Math.round((this.dpr * target) / TILE_SIZE));
+    this.zoomMax = Math.max(2, Math.ceil(this.dpr * 4));
+    let saved = null;
+    try { saved = Number(localStorage.getItem('lifeworld.zoom')); } catch { /* 保存できない環境 */ }
+    this.zoomLevel = saved >= 1 && saved <= this.zoomMax ? saved : auto;
+    const step = (d) => (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.zoomLevel = Math.max(1, Math.min(this.zoomMax, this.zoomLevel + d));
+      try { localStorage.setItem('lifeworld.zoom', String(this.zoomLevel)); } catch { /* 保存できない環境 */ }
+      this.applyZoom();
+    };
+    if (this.zoomButtons.zoomIn) this.zoomButtons.zoomIn.addEventListener('pointerdown', step(1));
+    if (this.zoomButtons.zoomOut) this.zoomButtons.zoomOut.addEventListener('pointerdown', step(-1));
   }
 
   create() {
@@ -60,6 +82,7 @@ export class WorldScene extends Phaser.Scene {
     this.hudTimer = 0;
     this.lastActAt = 0;
     this.dead = false;
+    this.setupZoom();
     this.createCursor();
     if (this.invUI) this.invUI.onUse = (i) => this.useSlot(i);
     if (this.lifeUI) this.lifeUI.onRespawn = () => this.respawn();
@@ -132,7 +155,7 @@ export class WorldScene extends Phaser.Scene {
     this.terrain = new Terrain(info.seed);
     for (const [tx, ty, v] of info.tiles) this.terrain.setTile(tx, ty, v);
     this.chunks = new ChunkRenderer(this, this.terrain);
-    this.chunks.update(info.x, info.y);
+    this.chunks.update(info.x, info.y, this.viewHalfSize());
     this.inv = info.inv;
     if (this.invUI) this.invUI.setInventory(this.inv);
     this.started = true;
@@ -296,13 +319,17 @@ export class WorldScene extends Phaser.Scene {
     this.updateHud();
   }
 
-  /** 画面サイズに合わせてピクセルが整数倍になるよう拡大率を決める */
+  /** 拡大率を反映する（画面の実ピクセル単位の整数倍。＋／－ボタンで変えられる） */
   applyZoom() {
+    this.cameras.main.setZoom(this.zoomLevel || 2);
+    if (this.chunks) this.chunks.lastCenter = null; // 見える範囲が変わったので読み込み直す
+  }
+
+  /** 今見えている範囲の半分の大きさ（ワールドのpx） */
+  viewHalfSize() {
     const { width, height } = this.scale.gameSize;
-    // ピクセルが崩れないよう整数倍。スマホは2倍（短い辺で約12〜13マス見える）、大きい画面ほど3〜4倍
-    const min = Math.min(width, height);
-    const zoom = min < 600 ? 2 : min < 1000 ? 3 : 4;
-    this.cameras.main.setZoom(zoom);
+    const z = this.zoomLevel || 2;
+    return { w: width / z / 2, h: height / z / 2 };
   }
 
   update(_time, delta) {
@@ -354,7 +381,7 @@ export class WorldScene extends Phaser.Scene {
     this.updateCursor(dt);
 
     this.remotes.update(dt);
-    this.chunks.update(this.state.x, this.state.y);
+    this.chunks.update(this.state.x, this.state.y, this.viewHalfSize());
 
     this.hudTimer += delta;
     if (this.hudTimer > 200) {

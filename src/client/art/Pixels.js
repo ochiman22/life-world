@@ -70,6 +70,19 @@ export class Pixels {
     return this;
   }
 
+  /** 縁取りなしの楕円の影（形の下に敷く） */
+  underEllipse(cx, cy, rx, ry, color) {
+    for (let y = Math.floor(cy - ry); y <= Math.ceil(cy + ry); y++) {
+      const dy = (y + 0.5 - cy) / ry;
+      if (Math.abs(dy) > 1) continue;
+      const half = rx * Math.sqrt(1 - dy * dy);
+      const x0 = Math.round(cx - half);
+      const x1 = Math.round(cx + half);
+      if (x1 > x0) this.after.push({ x: x0, y, w: x1 - x0, h: 1, color });
+    }
+    return this;
+  }
+
   toCanvas() {
     const c = document.createElement('canvas');
     c.width = this.w;
