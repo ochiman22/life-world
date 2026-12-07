@@ -21,7 +21,7 @@ import { Regrowth, GATHER_COOLDOWN_MS } from '../../shared/gather.js';
 import { frontAction, performAction, ACTION_LABELS } from '../../shared/actions.js';
 import { Farm, unpackCrop } from '../../shared/farming.js';
 import { craft, nearWorkbench } from '../../shared/crafting.js';
-import { attackPoint, ATTACK_COOLDOWN_MS, pickMeleeTarget } from '../../shared/combat.js';
+import { ATTACK_COOLDOWN_MS, pickMeleeTarget } from '../../shared/combat.js';
 import { aimShot } from '../../shared/weapons.js';
 import { gameClock, darkness, phaseName } from '../../shared/time.js';
 import { addItem } from '../../shared/inventory.js';
@@ -405,22 +405,28 @@ export class WorldScene extends Phaser.Scene {
 
   /** 攻撃のエフェクト（向いている方向に白い弧） */
   showSlash() {
-    if (!this.textures.exists('slash')) {
+    // 攻撃が届く範囲（約2マス・左右75度）に合わせた弧。右向きで描いて、向きに合わせて回す
+    if (!this.textures.exists('slash2')) {
       const c = document.createElement('canvas');
-      c.width = 16;
-      c.height = 16;
+      c.width = 40;
+      c.height = 40;
       const g = c.getContext('2d');
-      g.fillStyle = 'rgba(255,255,255,0.9)';
-      for (const [x, y] of [[3, 12], [4, 10], [5, 8], [6, 6], [8, 5], [10, 4], [12, 4], [13, 5]]) g.fillRect(x, y, 2, 2);
-      g.fillStyle = 'rgba(255,240,200,0.6)';
-      for (const [x, y] of [[5, 12], [6, 10], [7, 8], [9, 7], [11, 6]]) g.fillRect(x, y, 1, 1);
-      this.textures.addCanvas('slash', c);
+      for (let a = -70; a <= 70; a += 3) {
+        const r = (a * Math.PI) / 180;
+        const fade = 1 - Math.abs(a) / 90;
+        g.fillStyle = `rgba(255,255,255,${(0.95 * fade).toFixed(2)})`;
+        g.fillRect(Math.round(20 + Math.cos(r) * 16) - 1, Math.round(20 + Math.sin(r) * 16) - 1, 3, 3);
+        g.fillStyle = `rgba(255,236,190,${(0.5 * fade).toFixed(2)})`;
+        g.fillRect(Math.round(20 + Math.cos(r) * 12), Math.round(20 + Math.sin(r) * 12), 2, 2);
+      }
+      this.textures.addCanvas('slash2', c);
     }
-    const pt = attackPoint(this.state.x, this.state.y, this.state.facing);
-    if (!this.slash) this.slash = this.add.image(pt.x, pt.y, 'slash');
-    const flip = this.state.facing === 'left';
-    this.slash.setPosition(pt.x, pt.y).setDepth(1e9).setVisible(true).setAlpha(1);
-    if (this.slash.setFlipX) this.slash.setFlipX(flip);
+    const cx = this.state.x;
+    const cy = this.state.y - 6; // 体の中心
+    if (!this.slash) this.slash = this.add.image(cx, cy, 'slash2');
+    const rot = { right: 0, down: Math.PI / 2, left: Math.PI, up: -Math.PI / 2 }[this.state.facing] || 0;
+    this.slash.setPosition(cx, cy).setDepth(1e9).setVisible(true).setAlpha(1);
+    if (this.slash.setRotation) this.slash.setRotation(rot);
     this.slashTime = 0.15;
   }
 

@@ -11,7 +11,7 @@ import { ITEMS } from './items.js';
 export const ATTACK_COOLDOWN_MS = 600;
 export const HAND_DAMAGE = 8;
 export const HIT_RADIUS_PX = 14;
-export const MELEE_RANGE_PX = 22; // 近接攻撃が届く距離（体の中心どうし）
+export const MELEE_RANGE_PX = 32; // 近接攻撃が届く距離（体の中心どうし。約2マス）
 // 通信の遅れの分だけ許す距離。画面で狙った相手が、サーバーの位置でこの分まで離れていても当たりにする
 // （走りながらだと、自分は画面の方が先に進み、相手は画面の方が遅れて見えるため）
 export const LAG_ALLOW_PX = 40;
@@ -20,7 +20,7 @@ const FACE_VEC = { down: [0, 1], up: [0, -1], left: [-1, 0], right: [1, 0] };
 
 /**
  * 近接攻撃の相手を選ぶ（サーバーと画面で同じ決め方）
- * 体の中心から MELEE_RANGE_PX 以内で、向いている側（横60度くらいまで）の一番近い相手
+ * 体の中心から MELEE_RANGE_PX 以内で、向いている側（横75度くらいまで）の一番近い相手
  * @param {Array<{x: number, cy: number}>} cands cy = 体の中心の y
  */
 export function pickMeleeTarget(x, y, facing, cands) {
@@ -34,7 +34,7 @@ export function pickMeleeTarget(x, y, facing, cands) {
     const vy = c.cy - cy;
     const d = Math.hypot(vx, vy);
     if (d > MELEE_RANGE_PX) continue;
-    if (d >= 1 && (vx * fx + vy * fy) / d < 0.45) continue; // 後ろや真横の相手には当たらない
+    if (d >= 1 && (vx * fx + vy * fy) / d < 0.25) continue; // 後ろには当たらない（左右75度くらいまで）
     if (d < bestD) { best = c; bestD = d; }
   }
   return best;
