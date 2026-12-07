@@ -3,6 +3,8 @@
 
 const STICK_RADIUS = 48; // スティックを倒しきる距離(px)
 
+const ACTION_KEYS = new Set(['Space', 'KeyE', 'Enter']);
+
 const KEY_DIRS = {
   ArrowUp: [0, -1], KeyW: [0, -1],
   ArrowDown: [0, 1], KeyS: [0, 1],
@@ -16,8 +18,11 @@ export class InputController {
    * @param {HTMLElement} stick スティックの土台
    * @param {HTMLElement} knob スティックのつまみ
    */
-  constructor(touchLayer, stick, knob) {
+  constructor(touchLayer, stick, knob, actionButton = null) {
     this.touchLayer = touchLayer;
+    this.actionButton = actionButton;
+    this.actionKeys = new Set();
+    this.actionTouch = false;
     this.stick = stick;
     this.knob = knob;
     this.keys = new Set();
@@ -28,9 +33,27 @@ export class InputController {
 
     this.onKeyDown = (e) => {
       if (KEY_DIRS[e.code]) { this.keys.add(e.code); e.preventDefault(); }
+      if (ACTION_KEYS.has(e.code)) { this.actionKeys.add(e.code); e.preventDefault(); }
     };
-    this.onKeyUp = (e) => { this.keys.delete(e.code); };
-    this.onBlur = () => { this.keys.clear(); this.release(); };
+    this.onKeyUp = (e) => { this.keys.delete(e.code); this.actionKeys.delete(e.code); };
+    this.onBlur = () => { this.keys.clear(); this.actionKeys.clear(); this.actionTouch = false; this.release(); };
+    // 採集ボタン（押している間、くり返し採集する）
+    this.onActDown = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.actionTouch = true;
+      try { actionButton.setPointerCapture(e.pointerId); } catch { /* 古いブラウザ */ }
+      actionButton.classList.add('pressed');
+    };
+    this.onActUp = () => {
+      this.actionTouch = false;
+      actionButton.classList.remove('pressed');
+    };
+    if (actionButton) {
+      actionButton.addEventListener('pointerdown', this.onActDown);
+      actionButton.addEventListener('pointerup', this.onActUp);
+      actionButton.addEventListener('pointercancel', this.onActUp);
+    }
     this.onDown = (e) => this.handleDown(e);
     this.onMove = (e) => this.handleMove(e);
     this.onUp = (e) => { if (e.pointerId === this.pointerId) this.release(); };
@@ -77,6 +100,11 @@ export class InputController {
     this.stick.classList.remove('on');
   }
 
+  /** 採集ボタン（またはキー）が押されているか */
+  get actionHeld() {
+    return this.actionTouch || this.actionKeys.size > 0;
+  }
+
   /** 現在の入力ベクトル（-1〜1） */
   getVector() {
     if (this.pointerId !== null) return { ...this.touchVec };
@@ -97,5 +125,10 @@ export class InputController {
     this.touchLayer.removeEventListener('pointermove', this.onMove);
     this.touchLayer.removeEventListener('pointerup', this.onUp);
     this.touchLayer.removeEventListener('pointercancel', this.onUp);
+    if (this.actionButton) {
+      this.actionButton.removeEventListener('pointerdown', this.onActDown);
+      this.actionButton.removeEventListener('pointerup', this.onActUp);
+      this.actionButton.removeEventListener('pointercancel', this.onActUp);
+    }
   }
 }

@@ -1,4 +1,4 @@
-// ワールド画面：スポーン、移動、カメラ、チャンク読み込み、他プレイヤーの表示
+// ワールド画面：スポーン、移動、カメラ、チャンク読み込み、他プレイヤーの表示、採集
 //
 // オンライン時：スポーン地点・外見・ワールドのシードはサーバーが決める。
 //   自分の移動は手元ですぐ反映し（予測）、サーバーの位置とずれたら補正する。
@@ -15,6 +15,8 @@ import { ChunkRenderer } from '../world/ChunkRenderer.js';
 import { createCharacterTextures, charTextureKey } from '../player/characterTextures.js';
 import { RemotePlayers } from '../player/RemotePlayers.js';
 import { NetClient } from '../net/NetClient.js';
+import { createInventory, unpackInventory } from '../../shared/inventory.js';
+import { tryGather, gatherTarget, isGatherable, Regrowth, GATHER_COOLDOWN_MS } from '../../shared/gather.js';
 
 const WALK_FPS = 8;
 const WALK_CYCLE = [1, 0, 2, 0];
@@ -39,6 +41,7 @@ export class WorldScene extends Phaser.Scene {
   init(data) {
     this.controls = data.controls;
     this.ui = data.ui;
+    this.invUI = data.invUI;
     this.serverUrl = data.serverUrl;
   }
 
@@ -49,13 +52,17 @@ export class WorldScene extends Phaser.Scene {
     this.serverPos = null;
     this.remotes = new RemotePlayers(this);
     this.hudTimer = 0;
+    this.lastActAt = 0;
+    this.createCursor();
 
     if (this.serverUrl) {
       this.net = new NetClient(this.serverUrl, {
         onWelcome: (m) => this.startWorld({
           id: m.id, seed: m.seed, x: m.you.x, y: m.you.y, facing: codeToFacing(m.you.f), look: m.you.look,
+          tiles: m.tiles || [], inv: unpackInventory(m.inv || []),
         }, m.n),
         onSnapshot: (m) => this.onSnapshot(m),
+        onEvent: (m) => this.onEvent(m),
         onStatus: (s) => this.setStatus(s),
       });
       this.net.connect();
@@ -64,7 +71,11 @@ export class WorldScene extends Phaser.Scene {
       const spawn = pickSpawnPoint(Math.random, new Terrain(seed));
       this.startWorld({
         id: 'local', seed, x: spawn.x, y: spawn.y, facing: 'down', look: randomAppearance(),
+        tiles: [], inv: createInventory(),
       }, 1);
+      // オフライン用：採集の残り回数と、資源の再生
+      this.localRemaining = new Map();
+      this.localRegrowth = new Regrowth();
     }
     this.scale.on('resize', this.applyZoom, this);
     this.events.once('shutdown', () => this.scale.off('resize', this.applyZoom, this));
@@ -91,12 +102,14 @@ export class WorldScene extends Phaser.Scene {
       this.player.setTexture(this.currentTexture).setPosition(info.x, info.y);
     }
 
-    if (!this.chunks || this.chunks.seed !== info.seed) {
-      if (this.chunks) this.chunks.destroy();
-      this.terrain = new Terrain(info.seed); // サーバーと同じシードから、同じ地形を作る
-      this.chunks = new ChunkRenderer(this, this.terrain);
-    }
+    // サーバーと同じシードから同じ地形を作り、採集などで変わったマスを反映する
+    if (this.chunks) this.chunks.destroy();
+    this.terrain = new Terrain(info.seed);
+    for (const [tx, ty, v] of info.tiles) this.terrain.setTile(tx, ty, v);
+    this.chunks = new ChunkRenderer(this, this.terrain);
     this.chunks.update(info.x, info.y);
+    this.inv = info.inv;
+    if (this.invUI) this.invUI.setInventory(this.inv);
     this.started = true;
     this.updateHud();
   }
@@ -106,6 +119,78 @@ export class WorldScene extends Phaser.Scene {
     this.onlineCount = msg.n;
     this.serverPos = { x: msg.you[0], y: msg.you[1], moving: msg.you[3] === 1 };
     this.remotes.applySnapshot(msg);
+  }
+
+  /** サーバーからのできごと（マスの変化・持ち物・お知らせ） */
+  onEvent(msg) {
+    if (!this.started) return;
+    if (msg.t === 'tile') {
+      this.terrain.setTile(msg.x, msg.y, msg.v);
+      this.chunks.refreshTile(msg.x, msg.y);
+    } else if (msg.t === 'inv') {
+      this.inv = unpackInventory(msg.s);
+      if (this.invUI) this.invUI.setInventory(this.inv);
+    } else if (msg.t === 'gain') {
+      if (this.invUI) this.invUI.gain(msg.i, msg.n);
+    } else if (msg.t === 'notice') {
+      if (this.invUI) this.invUI.notice(msg.c);
+    }
+  }
+
+  /** 採集する（オンラインはサーバーに頼む。オフラインは手元で同じルールを使う） */
+  gather(now) {
+    if (now - this.lastActAt < GATHER_COOLDOWN_MS) return;
+    this.lastActAt = now;
+    this.flashCursor();
+    if (this.net) {
+      this.net.act();
+      return;
+    }
+    const r = tryGather({
+      terrain: this.terrain, remaining: this.localRemaining, inv: this.inv,
+      x: this.state.x, y: this.state.y, facing: this.state.facing,
+    });
+    if (!r.ok) {
+      if (r.reason === 'full') this.onEvent({ t: 'notice', c: 'inv_full' });
+      return;
+    }
+    this.onEvent({ t: 'inv', s: this.inv.slots.map((x) => (x ? [x.id, x.n] : 0)) });
+    this.onEvent({ t: 'gain', i: r.item, n: r.n });
+    if (r.depleted) {
+      this.chunks.refreshTile(r.tx, r.ty);
+      this.localRegrowth.schedule(r.tx, r.ty, r.oldType, Date.now() + r.rule.regrowSec * 1000);
+    }
+  }
+
+  /** 目の前の採集できるマスに枠を出す */
+  createCursor() {
+    const key = 'gather-cursor';
+    if (!this.textures.exists(key)) {
+      const c = document.createElement('canvas');
+      c.width = 16;
+      c.height = 16;
+      const g = c.getContext('2d');
+      g.fillStyle = '#fff4c2';
+      for (const [x, y] of [[0, 0], [12, 0], [0, 15], [12, 15]]) g.fillRect(x, y, 4, 1);
+      for (const [x, y] of [[0, 0], [15, 0], [0, 12], [15, 12]]) g.fillRect(x, y, 1, 4);
+      this.textures.addCanvas(key, c);
+    }
+    this.cursor = this.add.image(0, 0, key).setOrigin(0, 0).setDepth(1e9);
+    this.cursor.setVisible(false);
+    this.cursorFlash = 0;
+  }
+
+  updateCursor(dt) {
+    const { tx, ty } = gatherTarget(this.state.x, this.state.y, this.state.facing);
+    const show = isGatherable(this.terrain.tileAt(tx, ty));
+    this.cursor.setVisible(show);
+    if (show) this.cursor.setPosition(tx * TILE_SIZE, ty * TILE_SIZE);
+    this.cursorFlash = Math.max(0, this.cursorFlash - dt);
+    this.cursor.setAlpha(this.cursorFlash > 0 ? 0.4 : 1);
+  }
+
+  flashCursor() {
+    this.cursorFlash = 0.12;
   }
 
   /** サーバーの位置との差を補正する */
@@ -164,6 +249,15 @@ export class WorldScene extends Phaser.Scene {
       this.player.setTexture(key);
       this.currentTexture = key;
     }
+
+    if (this.controls.actionHeld) this.gather(performance.now());
+    if (this.localRegrowth) {
+      const onTile = (tx, ty) => Math.floor(this.state.x / TILE_SIZE) === tx && Math.floor(this.state.y / TILE_SIZE) === ty;
+      for (const [tx, ty] of this.localRegrowth.update(this.terrain, Date.now(), (tx, ty) => !onTile(tx, ty))) {
+        this.chunks.refreshTile(tx, ty);
+      }
+    }
+    this.updateCursor(dt);
 
     this.remotes.update(dt);
     this.chunks.update(this.state.x, this.state.y);

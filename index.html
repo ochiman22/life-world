@@ -52,8 +52,9 @@
   #status[data-state="full"]::before, #status[data-state="bad_version"]::before { color: #ef6f5e; }
   @media (max-width: 420px) { .hud { flex-wrap: wrap; } }
   #help {
-    position: fixed; z-index: 4; pointer-events: none; left: 50%; transform: translateX(-50%);
-    bottom: calc(env(safe-area-inset-bottom) + 18px); text-align: center;
+    position: fixed; z-index: 4; pointer-events: none;
+    left: calc(env(safe-area-inset-left) + 12px); right: calc(env(safe-area-inset-right) + 124px);
+    bottom: calc(env(safe-area-inset-bottom) + 30px); max-width: 360px; width: fit-content;
     background: var(--panel); padding: 8px 14px; border-radius: 8px; transition: opacity 1s;
   }
   #help.fade { opacity: 0; }
@@ -61,6 +62,57 @@
     position: fixed; z-index: 5; inset: auto 16px 40% 16px; padding: 16px;
     background: #5a1f1a; border-radius: 8px; text-align: center;
   }
+  /* 採集ボタン・持ち物ボタン */
+  .btn {
+    position: fixed; z-index: 4; touch-action: none; border: 0; color: var(--ink); font: inherit;
+    background: var(--panel); border-radius: 50%; display: grid; place-items: center;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, .35); -webkit-user-select: none; user-select: none;
+  }
+  #act {
+    width: 76px; height: 76px; font-size: 15px; font-weight: 700;
+    right: calc(env(safe-area-inset-right) + 22px); bottom: calc(env(safe-area-inset-bottom) + 30px);
+    border: 2px solid rgba(233, 196, 106, .7);
+  }
+  #act.pressed { transform: scale(.92); background: rgba(233, 196, 106, .45); }
+  #bagBtn {
+    width: 52px; height: 52px; border-radius: 12px;
+    right: calc(env(safe-area-inset-right) + 34px); bottom: calc(env(safe-area-inset-bottom) + 122px);
+  }
+  #bagBtn svg { width: 28px; height: 28px; }
+  #bagBtn[data-count]:not([data-count=""])::after {
+    content: attr(data-count); position: absolute; top: -6px; right: -6px; min-width: 20px; height: 20px;
+    padding: 0 5px; border-radius: 10px; background: var(--accent); color: #2a2412;
+    font-size: 12px; font-weight: 700; line-height: 20px; text-align: center;
+  }
+  /* 持ち物画面 */
+  #bag {
+    position: fixed; z-index: 6; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    width: min(92vw, 360px); padding: 14px; border-radius: 12px;
+    background: rgba(24, 30, 18, .94); box-shadow: 0 8px 30px rgba(0, 0, 0, .5);
+  }
+  #bag[hidden] { display: none; }
+  #bag header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+  #bag h2 { margin: 0; font-size: 16px; }
+  #bagClose { width: 44px; height: 44px; border: 0; border-radius: 8px; background: rgba(255,255,255,.08); color: var(--ink); font-size: 20px; }
+  #bagGrid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+  .slot {
+    position: relative; aspect-ratio: 1; border-radius: 6px; background: rgba(255, 255, 255, .07);
+    border: 1px solid rgba(255, 255, 255, .1); display: grid; place-items: center;
+  }
+  .slot img { width: 70%; height: 70%; image-rendering: pixelated; }
+  .slot .n { position: absolute; right: 4px; bottom: 2px; font-size: 12px; font-weight: 700; text-shadow: 0 1px 2px #000; }
+  /* お知らせ */
+  #toasts {
+    position: fixed; z-index: 5; pointer-events: none; left: 50%; transform: translateX(-50%);
+    top: calc(env(safe-area-inset-top) + 56px); display: flex; flex-direction: column; align-items: center; gap: 4px;
+  }
+  .toast {
+    display: flex; align-items: center; gap: 6px; background: var(--panel); padding: 4px 12px 4px 6px;
+    border-radius: 14px; transition: opacity .5s, transform .5s; white-space: nowrap;
+  }
+  .toast img { width: 20px; height: 20px; image-rendering: pixelated; }
+  .toast.warn { background: rgba(110, 36, 28, .85); padding-left: 12px; }
+  .toast.out { opacity: 0; transform: translateY(-6px); }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
@@ -74,7 +126,20 @@
   <span class="tag" id="coords">X -  Y -</span>
   <span class="tag" id="status" data-state="offline">オフライン</span>
 </div>
-<div id="help">画面をドラッグして移動 ／ PCは WASD・矢印キー</div>
+<div id="help">ドラッグで移動<br>「採集」で木や岩から素材を取る<br>PC：WASD＝移動、スペース＝採集</div>
+<button class="btn" id="act" type="button" aria-label="採集">採集</button>
+<button class="btn" id="bagBtn" type="button" aria-label="持ち物" aria-expanded="false">
+  <svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
+    <rect x="5" y="2" width="6" height="2" fill="#8a5a32"/><rect x="4" y="3" width="1" height="3" fill="#8a5a32"/><rect x="11" y="3" width="1" height="3" fill="#8a5a32"/>
+    <rect x="2" y="5" width="12" height="9" fill="#b07a45"/><rect x="2" y="5" width="12" height="2" fill="#c98f55"/>
+    <rect x="2" y="12" width="12" height="2" fill="#8a5a32"/><rect x="7" y="7" width="2" height="2" fill="#e9c46a"/>
+  </svg>
+</button>
+<section id="bag" hidden aria-label="持ち物">
+  <header><h2>持ち物</h2><button id="bagClose" type="button" aria-label="閉じる">×</button></header>
+  <div id="bagGrid"></div>
+</section>
+<div id="toasts" aria-live="polite"></div>
 <div id="error" hidden></div>
 
 <!-- ゲームエンジン Phaser（バージョンを固定して読み込む） -->

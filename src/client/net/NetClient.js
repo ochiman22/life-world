@@ -8,7 +8,7 @@ const RETRY_MAX_MS = 10000;
 export class NetClient {
   /**
    * @param {string} url wss://〜/ws
-   * @param {{onWelcome, onSnapshot, onStatus}} handlers
+   * @param {{onWelcome, onSnapshot, onStatus, onEvent}} handlers
    */
   constructor(url, handlers) {
     this.url = url;
@@ -64,6 +64,8 @@ export class NetClient {
       this.h.onWelcome(msg);
     } else if (msg.t === 's') {
       this.h.onSnapshot(msg);
+    } else if (msg.t === 'tile' || msg.t === 'inv' || msg.t === 'gain' || msg.t === 'notice') {
+      this.h.onEvent(msg);
     } else if (msg.t === 'full') {
       this.h.onStatus('full');
     } else if (msg.t === 'bad_version') {
@@ -92,6 +94,11 @@ export class NetClient {
       this.lastSent = { x: qx, y: qy };
       this.lastSentAt = now;
     }
+  }
+
+  /** 採集する */
+  act() {
+    if (this.joined) this.raw({ t: 'act' });
   }
 
   raw(msg) {

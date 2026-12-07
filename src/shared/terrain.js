@@ -16,12 +16,13 @@ export const T = {
   MOUNTAIN: 7, // 山・崖（通れない）
   RIVER: 8,    // 川（通れない）
   FORD: 9,     // 浅瀬（川を渡れる場所）
+  BOULDER: 10, // 岩（通れない。砕いて石にする）
 };
 
-export const TILE_NAMES = ['深い海', '海', '砂浜', '草原', '森', '木', '岩場', '山', '川', '浅瀬'];
+export const TILE_NAMES = ['深い海', '海', '砂浜', '草原', '森', '木', '岩場', '山', '川', '浅瀬', '岩'];
 
-const SOLID = new Uint8Array(10);
-for (const t of [T.DEEP_SEA, T.SEA, T.TREE, T.MOUNTAIN, T.RIVER]) SOLID[t] = 1;
+const SOLID = new Uint8Array(16);
+for (const t of [T.DEEP_SEA, T.SEA, T.TREE, T.MOUNTAIN, T.RIVER, T.BOULDER]) SOLID[t] = 1;
 
 export function isSolidTile(type) {
   return SOLID[type] === 1;
@@ -54,7 +55,7 @@ export function generateTile(tx, ty, seed) {
   if (e < 0.37) return T.SEA;
   if (e < 0.40) return T.SAND;
   if (e > 0.74) return T.MOUNTAIN;
-  if (e > 0.67) return T.ROCKY;
+  if (e > 0.67) return rand01(tx, ty, seed + 131) < 0.16 ? T.BOULDER : T.ROCKY;
 
   // 川：なめらかなノイズの「0.5の等高線」に沿って細く流れる
   const r = valueNoise(tx + valueNoise(tx, ty, 10, seed + 71) * 6, ty, 34, seed + 53);
@@ -74,6 +75,28 @@ export class Terrain {
   constructor(seed) {
     this.seed = seed;
     this.chunks = new Map(); // "cx,cy" -> Uint8Array(32*32)
+    this.overrides = new Map(); // "tx,ty" -> 種類（採集や建築で、生成時から変わったマス）
+  }
+
+  /** マスの種類を変える（採集・再生・将来の建築） */
+  setTile(tx, ty, type) {
+    if (tx < 0 || ty < 0 || tx >= WORLD_TILES || ty >= WORLD_TILES) return;
+    const cx = Math.floor(tx / CHUNK_TILES);
+    const cy = Math.floor(ty / CHUNK_TILES);
+    this.chunk(cx, cy)[(ty - cy * CHUNK_TILES) * CHUNK_TILES + (tx - cx * CHUNK_TILES)] = type;
+    const key = tx + ',' + ty;
+    if (type === generateTile(tx, ty, this.seed)) this.overrides.delete(key);
+    else this.overrides.set(key, type);
+  }
+
+  /** 生成時から変わったマスの一覧 [[tx, ty, type], ...]（参加したプレイヤーに送る） */
+  listOverrides() {
+    const out = [];
+    for (const [key, type] of this.overrides) {
+      const [tx, ty] = key.split(',').map(Number);
+      out.push([tx, ty, type]);
+    }
+    return out;
   }
 
   /** チャンク1つ分の地形（計算結果は覚えておく） */

@@ -2,7 +2,7 @@
 // 広大なマップでもメモリと処理を一定に保つための仕組み。
 // オンライン化した後も「近くのチャンクだけ受け取る」設計にそのままつながる。
 
-import { CHUNK_PX, WORLD_CHUNKS, CHUNK_LOAD_RADIUS } from '../../shared/constants.js';
+import { CHUNK_PX, CHUNK_TILES, WORLD_CHUNKS, CHUNK_LOAD_RADIUS } from '../../shared/constants.js';
 import { paintChunk } from './groundPainter.js';
 
 export class ChunkRenderer {
@@ -50,6 +50,19 @@ export class ChunkRenderer {
       .setOrigin(0, 0)
       .setDepth(-100000);
     this.loaded.set(key, image);
+  }
+
+  /** マスが変わったとき、そのマスを含むチャンクを描き直す */
+  refreshTile(tx, ty) {
+    const x = Math.floor(tx / CHUNK_TILES);
+    const y = Math.floor(ty / CHUNK_TILES);
+    const key = chunkKey(x, y);
+    const image = this.loaded.get(key);
+    if (!image) return; // 読み込んでいないチャンクは、次に読み込むときに新しい地形で描かれる
+    image.destroy();
+    this.scene.textures.remove(key);
+    this.loaded.delete(key);
+    this.load(x, y);
   }
 
   /** すべてのチャンクを破棄する（ワールドが変わったとき用） */

@@ -6,7 +6,9 @@ import { stepMovement, clamp } from '../src/shared/movement.js';
 import { pickSpawnPoint } from '../src/shared/spawn.js';
 import { randomAppearance } from '../src/shared/appearance.js';
 import { randomSeed } from '../src/shared/random.js';
-import { Terrain } from '../src/shared/terrain.js';
+import { Terrain, FOOT_HALF_W, FOOT_UP, FOOT_DOWN } from '../src/shared/terrain.js';
+import { createInventory, packInventory } from '../src/shared/inventory.js';
+import { tryGather, Regrowth, GATHER_COOLDOWN_MS } from '../src/shared/gather.js';
 import { MAX_PLAYERS, VIEW_TILES, facingToCode } from '../src/shared/protocol.js';
 
 const VIEW_PX = VIEW_TILES * TILE_SIZE;
@@ -19,6 +21,8 @@ export class World {
     this.terrain = new Terrain(seed); // サーバーもクライアントと同じ地形を計算して、移動を判定する
     this.players = new Map(); // id -> player
     this.nextId = 1;
+    this.remaining = new Map(); // 採集中のマスの残り回数
+    this.regrowth = new Regrowth();
   }
 
   get count() {
@@ -42,6 +46,8 @@ export class World {
       look: randomAppearance(this.rng),
       input: { x: 0, y: 0 },
       visible: new Set(), // このプレイヤーに見えている他プレイヤーのid
+      inv: createInventory(),
+      lastActAt: 0,
     };
     this.players.set(player.id, player);
     return player;
@@ -61,6 +67,46 @@ export class World {
       x: Number.isFinite(nx) ? clamp(nx, -1, 1) : 0,
       y: Number.isFinite(ny) ? clamp(ny, -1, 1) : 0,
     };
+  }
+
+  /**
+   * 採集する。送るメッセージを返す（このクラスは通信をしない）
+   * @returns {{self: object[], all: object[]}}
+   */
+  act(id, nowMs) {
+    const out = { self: [], all: [] };
+    const p = this.players.get(id);
+    if (!p || nowMs - p.lastActAt < GATHER_COOLDOWN_MS) return out;
+    p.lastActAt = nowMs;
+    const r = tryGather({ terrain: this.terrain, remaining: this.remaining, inv: p.inv, x: p.x, y: p.y, facing: p.facing });
+    if (!r.ok) {
+      if (r.reason === 'full') out.self.push({ t: 'notice', c: 'inv_full' });
+      return out;
+    }
+    out.self.push({ t: 'inv', s: packInventory(p.inv) }, { t: 'gain', i: r.item, n: r.n });
+    if (r.depleted) {
+      out.all.push({ t: 'tile', x: r.tx, y: r.ty, v: r.newType });
+      this.regrowth.schedule(r.tx, r.ty, r.oldType, nowMs + r.rule.regrowSec * 1000);
+    }
+    return out;
+  }
+
+  /** 時間で起きること（資源の再生）。全員に送るメッセージを返す */
+  update(nowMs) {
+    const restored = this.regrowth.update(this.terrain, nowMs, (tx, ty) => !this.someoneOn(tx, ty));
+    return restored.map(([x, y, v]) => ({ t: 'tile', x, y, v }));
+  }
+
+  /** そのマスに誰かの足元が重なっているか（重なっていたら木や岩を戻さない） */
+  someoneOn(tx, ty) {
+    for (const p of this.players.values()) {
+      const x0 = Math.floor((p.x - FOOT_HALF_W) / TILE_SIZE);
+      const x1 = Math.floor((p.x + FOOT_HALF_W) / TILE_SIZE);
+      const y0 = Math.floor((p.y - FOOT_UP) / TILE_SIZE);
+      const y1 = Math.floor((p.y + FOOT_DOWN) / TILE_SIZE);
+      if (tx >= x0 && tx <= x1 && ty >= y0 && ty <= y1) return true;
+    }
+    return false;
   }
 
   /** 全員の位置を dtSec 秒だけ進める */

@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { World } from './World.js';
+import { packInventory } from '../src/shared/inventory.js';
 import {
   PROTOCOL_VERSION, TICK_RATE, SNAPSHOT_RATE, MAX_MESSAGE_BYTES, MAX_MESSAGES_PER_SEC, facingToCode,
 } from '../src/shared/protocol.js';
@@ -39,6 +40,11 @@ export function createServer({ port = PORT, world = new World(), log = console.l
 
   const wss = new WebSocketServer({ server: httpServer, path: '/ws', maxPayload: MAX_MESSAGE_BYTES });
   const clients = new Map(); // id -> ws
+  // 試作：地形の変化は全員に送る。人数や変化が増えたら「近くのチャンクの分だけ」送る形にする
+  const broadcast = (msg) => {
+    const text = JSON.stringify(msg);
+    for (const ws of clients.values()) if (ws.readyState === 1) ws.send(text);
+  };
 
   wss.on('connection', (ws) => {
     let player = null;
@@ -69,10 +75,16 @@ export function createServer({ port = PORT, world = new World(), log = console.l
           seed: world.seed,
           you: { x: player.x, y: player.y, f: facingToCode(player.facing), look: player.look },
           n: world.count,
+          tiles: world.terrain.listOverrides(),
+          inv: packInventory(player.inv),
         });
         log(`join ${player.id} (${world.count}人)`);
       } else if (msg.t === 'in' && player) {
         world.setInput(player.id, msg.x, msg.y);
+      } else if (msg.t === 'act' && player) {
+        const out = world.act(player.id, Date.now());
+        for (const m of out.self) send(ws, m);
+        for (const m of out.all) broadcast(m);
       }
       // 'hb' は受け取るだけでよい（接続が生きていることがわかる）
     });
@@ -94,6 +106,7 @@ export function createServer({ port = PORT, world = new World(), log = console.l
     const now = performance.now();
     world.tick((now - last) / 1000);
     last = now;
+    for (const m of world.update(Date.now())) broadcast(m);
   }, tickMs);
 
   // 状態の送信（近くのプレイヤーだけ）

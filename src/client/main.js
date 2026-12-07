@@ -3,6 +3,7 @@
 import { InputController } from './input/InputController.js';
 import { WorldScene } from './scenes/WorldScene.js';
 import { resolveServerUrl } from './config.js';
+import { InventoryUI } from './ui/InventoryUI.js';
 
 function start() {
   const errorBox = document.getElementById('error');
@@ -16,7 +17,15 @@ function start() {
     document.getElementById('touch'),
     document.getElementById('stick'),
     document.getElementById('knob'),
+    document.getElementById('act'),
   );
+  const invUI = new InventoryUI({
+    button: document.getElementById('bagBtn'),
+    panel: document.getElementById('bag'),
+    grid: document.getElementById('bagGrid'),
+    close: document.getElementById('bagClose'),
+    toasts: document.getElementById('toasts'),
+  });
 
   const game = new Phaser.Game({
     type: Phaser.AUTO,
@@ -37,6 +46,7 @@ function start() {
       coords: document.getElementById('coords'),
       status: document.getElementById('status'),
     },
+    invUI,
     serverUrl: resolveServerUrl(),
   });
 

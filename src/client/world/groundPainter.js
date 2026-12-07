@@ -88,12 +88,12 @@ function paintTile(p, r, type, tx, ty, terrain) {
       break;
 
     case T.ROCKY:
-      p(0, 0, 16, 16, C.rocky);
-      p(ox, oy, 2, 2, C.rockyDark);
-      p(ox, oy, 1, 1, C.rockyLight);
-      p((ox + 6) % 13 + 1, (oy + 5) % 13 + 1, 3, 2, C.rockyDark);
-      p((ox + 6) % 13 + 1, (oy + 5) % 13 + 1, 2, 1, C.rockyLight);
-      if (r(3) < 0.3) p((ox + 9) % 14 + 1, (oy + 10) % 14 + 1, 1, 2, C.grassDark);
+      paintRocky(p, r, ox, oy);
+      break;
+
+    case T.BOULDER:
+      paintRocky(p, r, ox, oy);
+      paintBoulder(p, r);
       break;
 
     case T.MOUNTAIN: {
@@ -151,6 +151,29 @@ function paintGrass(p, r, tx, ty, seed, ox, oy) {
     p(ox, oy, 1, 1, C.grassLight);
     p(ox + 3, oy + 2, 1, 1, C.grassLight);
   }
+}
+
+function paintRocky(p, r, ox, oy) {
+  p(0, 0, 16, 16, C.rocky);
+  p(ox, oy, 2, 2, C.rockyDark);
+  p(ox, oy, 1, 1, C.rockyLight);
+  p((ox + 6) % 13 + 1, (oy + 5) % 13 + 1, 3, 2, C.rockyDark);
+  p((ox + 6) % 13 + 1, (oy + 5) % 13 + 1, 2, 1, C.rockyLight);
+  if (r(3) < 0.3) p((ox + 9) % 14 + 1, (oy + 10) % 14 + 1, 1, 2, C.grassDark);
+}
+
+function paintBoulder(p, r) {
+  const w = r(7) < 0.5 ? 0 : 1;
+  p(2, 13, 12, 2, 'rgba(0,0,0,0.28)');           // 影
+  p(4 - w, 4, 8 + w * 2, 1, C.mountLight);
+  p(3 - w, 5, 10 + w * 2, 7, '#8b857d');
+  p(2, 7, 12, 5, '#8b857d');
+  p(3, 12, 10, 1, C.mountDark);
+  p(4 - w, 5, 4, 2, '#aaa49b');                    // 光が当たる面
+  p(4, 7, 2, 1, '#aaa49b');
+  p(10, 6, 1, 3, C.mountDark);                     // ひび
+  p(9, 9, 2, 1, C.mountDark);
+  p(2, 10, 12, 2, '#726c65');                      // 下側の暗い面
 }
 
 function paintForestFloor(p, r, ox, oy) {
