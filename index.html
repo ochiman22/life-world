@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#14210f">
+<title>LIFE WORLD</title>
+<style>
+  :root { --ink: #f3efe2; --panel: rgba(16, 22, 12, 0.72); --accent: #e9c46a; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden; background: #14210f; color: var(--ink);
+    font: 14px/1.4 "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif;
+    touch-action: none; overscroll-behavior: none;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #game, #touch { position: fixed; inset: 0; }
+  #game canvas { display: block; image-rendering: pixelated; }
+  #touch { z-index: 2; touch-action: none; }
+
+  /* タッチスティック */
+  #stick {
+    position: fixed; left: 0; top: 0; z-index: 3; pointer-events: none;
+    width: 0; height: 0; opacity: 0; transition: opacity .12s;
+  }
+  #stick.on { opacity: 1; }
+  #stick::before {
+    content: ""; position: absolute; left: -48px; top: -48px; width: 96px; height: 96px;
+    border-radius: 50%; border: 2px solid rgba(243, 239, 226, .55); background: rgba(16, 22, 12, .25);
+  }
+  #knob {
+    position: absolute; left: -20px; top: -20px; width: 40px; height: 40px; border-radius: 50%;
+    background: rgba(243, 239, 226, .85); box-shadow: 0 2px 6px rgba(0, 0, 0, .4);
+  }
+  #stick > div { position: absolute; left: 0; top: 0; }
+
+  /* 画面上の表示 */
+  .hud {
+    position: fixed; z-index: 4; pointer-events: none;
+    top: calc(env(safe-area-inset-top) + 10px); left: calc(env(safe-area-inset-left) + 10px);
+    display: flex; gap: 8px; align-items: center;
+  }
+  .tag { background: var(--panel); padding: 5px 10px; border-radius: 6px; white-space: nowrap; }
+  .logo { font-weight: 800; letter-spacing: .08em; color: var(--accent); }
+  #coords { font-variant-numeric: tabular-nums; }
+  #help {
+    position: fixed; z-index: 4; pointer-events: none; left: 50%; transform: translateX(-50%);
+    bottom: calc(env(safe-area-inset-bottom) + 18px); text-align: center;
+    background: var(--panel); padding: 8px 14px; border-radius: 8px; transition: opacity 1s;
+  }
+  #help.fade { opacity: 0; }
+  #error {
+    position: fixed; z-index: 5; inset: auto 16px 40% 16px; padding: 16px;
+    background: #5a1f1a; border-radius: 8px; text-align: center;
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="touch"></div>
+<div id="stick"><div><div id="knob"></div></div></div>
+
+<div class="hud">
+  <span class="tag logo">LIFE WORLD</span>
+  <span class="tag" id="coords">X -  Y -</span>
+</div>
+<div id="help">画面をドラッグして移動 ／ PCは WASD・矢印キー</div>
+<div id="error" hidden></div>
+
+<!-- ゲームエンジン Phaser（バージョンを固定して読み込む） -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/phaser/4.1.0/phaser.min.js"
+  onerror="var e=document.getElementById('error');e.textContent='ゲームエンジンを読み込めませんでした。通信状態を確認して、再読み込みしてください。';e.hidden=false;"></script>
+<!-- ゲーム本体 -->
+<script type="module" src="./src/client/main.js"></script>
+</body>
+</html>
