@@ -6,9 +6,10 @@ import { CHUNK_PX, WORLD_CHUNKS, CHUNK_LOAD_RADIUS } from '../../shared/constant
 import { paintChunk } from './groundPainter.js';
 
 export class ChunkRenderer {
-  constructor(scene, seed) {
+  constructor(scene, terrain) {
     this.scene = scene;
-    this.seed = seed;
+    this.terrain = terrain;
+    this.seed = terrain.seed;
     this.loaded = new Map(); // key -> image
     this.lastCenter = null;
   }
@@ -44,7 +45,7 @@ export class ChunkRenderer {
   load(x, y) {
     const key = chunkKey(x, y);
     if (this.scene.textures.exists(key)) this.scene.textures.remove(key);
-    this.scene.textures.addCanvas(key, paintChunk(x, y, this.seed));
+    this.scene.textures.addCanvas(key, paintChunk(x, y, this.terrain));
     const image = this.scene.add.image(x * CHUNK_PX, y * CHUNK_PX, key)
       .setOrigin(0, 0)
       .setDepth(-100000);

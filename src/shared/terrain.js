@@ -1,0 +1,136 @@
+// 地形の生成と、通れる・通れないの判定
+// 同じシードからは必ず同じ地形ができる。サーバーとクライアントが同じ地形を別々に計算できるので、
+// 地形そのものを通信で送る必要がない（地形が変わる「採集・建築」の差分だけを、後で送るようにする）。
+
+import { CHUNK_TILES, WORLD_TILES, TILE_SIZE } from './constants.js';
+import { valueNoise, rand01 } from './random.js';
+
+export const T = {
+  DEEP_SEA: 0,
+  SEA: 1,
+  SAND: 2,
+  GRASS: 3,
+  FOREST: 4,   // 森の地面（通れる）
+  TREE: 5,     // 木（通れない。後で伐採して木材にする）
+  ROCKY: 6,    // 岩場（通れる。後で石や鉱石を採る）
+  MOUNTAIN: 7, // 山・崖（通れない）
+  RIVER: 8,    // 川（通れない）
+  FORD: 9,     // 浅瀬（川を渡れる場所）
+};
+
+export const TILE_NAMES = ['深い海', '海', '砂浜', '草原', '森', '木', '岩場', '山', '川', '浅瀬'];
+
+const SOLID = new Uint8Array(10);
+for (const t of [T.DEEP_SEA, T.SEA, T.TREE, T.MOUNTAIN, T.RIVER]) SOLID[t] = 1;
+
+export function isSolidTile(type) {
+  return SOLID[type] === 1;
+}
+
+// 足元の当たり判定（位置 = 足元の中心）
+export const FOOT_HALF_W = 4;
+export const FOOT_UP = 3;
+export const FOOT_DOWN = 1;
+
+const EDGE_FALLOFF_TILES = 40; // ワールドの端からこのマス数で海になる
+
+/** 標高（0〜1くらい）。端に近いほど低くなり、外周は海になる */
+export function elevation(tx, ty, seed) {
+  const n = valueNoise(tx, ty, 48, seed) * 0.5
+    + valueNoise(tx, ty, 24, seed + 11) * 0.25
+    + valueNoise(tx, ty, 12, seed + 23) * 0.15
+    + valueNoise(tx, ty, 6, seed + 37) * 0.1;
+  const edge = Math.min(tx, ty, WORLD_TILES - 1 - tx, WORLD_TILES - 1 - ty);
+  const d = Math.max(0, Math.min(1, edge / EDGE_FALLOFF_TILES));
+  const falloff = 1 - d * d * (3 - 2 * d);
+  return n * 0.85 + 0.15 - falloff * 0.6;
+}
+
+/** 1マスの地形の種類を決める（純粋な計算） */
+export function generateTile(tx, ty, seed) {
+  if (tx < 0 || ty < 0 || tx >= WORLD_TILES || ty >= WORLD_TILES) return T.DEEP_SEA;
+  const e = elevation(tx, ty, seed);
+  if (e < 0.30) return T.DEEP_SEA;
+  if (e < 0.37) return T.SEA;
+  if (e < 0.40) return T.SAND;
+  if (e > 0.74) return T.MOUNTAIN;
+  if (e > 0.67) return T.ROCKY;
+
+  // 川：なめらかなノイズの「0.5の等高線」に沿って細く流れる
+  const r = valueNoise(tx + valueNoise(tx, ty, 10, seed + 71) * 6, ty, 34, seed + 53);
+  if (Math.abs(r - 0.5) < 0.011) {
+    return valueNoise(tx, ty, 5, seed + 89) > 0.68 ? T.FORD : T.RIVER;
+  }
+
+  // 湿り気が多いところは森
+  const m = valueNoise(tx, ty, 28, seed + 101) * 0.7 + valueNoise(tx, ty, 9, seed + 113) * 0.3;
+  if (m > 0.57) {
+    return rand01(tx, ty, seed + 127) < 0.42 ? T.TREE : T.FOREST;
+  }
+  return T.GRASS;
+}
+
+export class Terrain {
+  constructor(seed) {
+    this.seed = seed;
+    this.chunks = new Map(); // "cx,cy" -> Uint8Array(32*32)
+  }
+
+  /** チャンク1つ分の地形（計算結果は覚えておく） */
+  chunk(cx, cy) {
+    const key = cx + ',' + cy;
+    let data = this.chunks.get(key);
+    if (!data) {
+      data = new Uint8Array(CHUNK_TILES * CHUNK_TILES);
+      for (let ly = 0; ly < CHUNK_TILES; ly++) {
+        for (let lx = 0; lx < CHUNK_TILES; lx++) {
+          data[ly * CHUNK_TILES + lx] = generateTile(cx * CHUNK_TILES + lx, cy * CHUNK_TILES + ly, this.seed);
+        }
+      }
+      this.chunks.set(key, data);
+    }
+    return data;
+  }
+
+  tileAt(tx, ty) {
+    if (tx < 0 || ty < 0 || tx >= WORLD_TILES || ty >= WORLD_TILES) return T.DEEP_SEA;
+    const cx = Math.floor(tx / CHUNK_TILES);
+    const cy = Math.floor(ty / CHUNK_TILES);
+    return this.chunk(cx, cy)[(ty - cy * CHUNK_TILES) * CHUNK_TILES + (tx - cx * CHUNK_TILES)];
+  }
+
+  isSolid(tx, ty) {
+    return isSolidTile(this.tileAt(tx, ty));
+  }
+
+  /** 位置(px)に立ったとき、足元が通れない場所に重なるか */
+  footBlocked(x, y) {
+    const x0 = Math.floor((x - FOOT_HALF_W) / TILE_SIZE);
+    const x1 = Math.floor((x + FOOT_HALF_W) / TILE_SIZE);
+    const y0 = Math.floor((y - FOOT_UP) / TILE_SIZE);
+    const y1 = Math.floor((y + FOOT_DOWN) / TILE_SIZE);
+    for (let ty = y0; ty <= y1; ty++) {
+      for (let tx = x0; tx <= x1; tx++) {
+        if (this.isSolid(tx, ty)) return true;
+      }
+    }
+    return false;
+  }
+
+  /** (tx,ty) から歩いて行けるマス数を数える（limit で打ち切り）。閉じ込めスポーン防止用 */
+  reachableCount(tx, ty, limit) {
+    if (this.isSolid(tx, ty)) return 0;
+    const seen = new Set([tx + ',' + ty]);
+    const queue = [[tx, ty]];
+    for (let i = 0; i < queue.length && seen.size < limit; i++) {
+      const [x, y] = queue[i];
+      for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
+        const k = nx + ',' + ny;
+        if (seen.has(k) || this.isSolid(nx, ny)) continue;
+        seen.add(k);
+        queue.push([nx, ny]);
+      }
+    }
+    return Math.min(seen.size, limit);
+  }
+}

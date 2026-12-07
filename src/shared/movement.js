@@ -31,14 +31,27 @@ export function clamp(v, min, max) {
  * @param {{x:number,y:number,facing:string}} state 現在の位置（px）と向き
  * @param {{x:number,y:number}} input -1〜1 の入力
  * @param {number} dtSec 経過秒
+ * @param {import('./terrain.js').Terrain} [terrain] 渡すと、水・木・山などに入れなくなる
  */
-export function stepMovement(state, input, dtSec) {
+export function stepMovement(state, input, dtSec, terrain = null) {
   const dt = clamp(Number.isFinite(dtSec) ? dtSec : 0, 0, MAX_STEP_SEC);
   const dir = normalizeInput(input.x, input.y);
   const speed = PLAYER_SPEED_TILES * TILE_SIZE;
+  const nx = clamp(state.x + dir.x * speed * dt, PLAYER_RADIUS_PX, WORLD_PX - PLAYER_RADIUS_PX);
+  const ny = clamp(state.y + dir.y * speed * dt, PLAYER_RADIUS_PX, WORLD_PX - PLAYER_RADIUS_PX);
+
+  let x = nx;
+  let y = ny;
+  if (terrain) {
+    // 横と縦を別々に判定するので、壁に沿って滑るように動ける。
+    // すでに通れない場所に重なっている（埋まっている）ときは、抜け出せるように判定しない。
+    const stuck = terrain.footBlocked(state.x, state.y);
+    x = stuck || !terrain.footBlocked(nx, state.y) ? nx : state.x;
+    y = stuck || !terrain.footBlocked(x, ny) ? ny : state.y;
+  }
   return {
-    x: clamp(state.x + dir.x * speed * dt, PLAYER_RADIUS_PX, WORLD_PX - PLAYER_RADIUS_PX),
-    y: clamp(state.y + dir.y * speed * dt, PLAYER_RADIUS_PX, WORLD_PX - PLAYER_RADIUS_PX),
+    x,
+    y,
     facing: facingFrom(dir.x, dir.y, state.facing),
     moving: dir.x !== 0 || dir.y !== 0,
   };

@@ -10,6 +10,7 @@ import { pickSpawnPoint } from '../../shared/spawn.js';
 import { randomAppearance } from '../../shared/appearance.js';
 import { randomSeed } from '../../shared/random.js';
 import { codeToFacing } from '../../shared/protocol.js';
+import { Terrain } from '../../shared/terrain.js';
 import { ChunkRenderer } from '../world/ChunkRenderer.js';
 import { createCharacterTextures, charTextureKey } from '../player/characterTextures.js';
 import { RemotePlayers } from '../player/RemotePlayers.js';
@@ -59,9 +60,10 @@ export class WorldScene extends Phaser.Scene {
       });
       this.net.connect();
     } else {
-      const spawn = pickSpawnPoint();
+      const seed = randomSeed();
+      const spawn = pickSpawnPoint(Math.random, new Terrain(seed));
       this.startWorld({
-        id: 'local', seed: randomSeed(), x: spawn.x, y: spawn.y, facing: 'down', look: randomAppearance(),
+        id: 'local', seed, x: spawn.x, y: spawn.y, facing: 'down', look: randomAppearance(),
       }, 1);
     }
     this.scale.on('resize', this.applyZoom, this);
@@ -91,7 +93,8 @@ export class WorldScene extends Phaser.Scene {
 
     if (!this.chunks || this.chunks.seed !== info.seed) {
       if (this.chunks) this.chunks.destroy();
-      this.chunks = new ChunkRenderer(this, info.seed);
+      this.terrain = new Terrain(info.seed); // サーバーと同じシードから、同じ地形を作る
+      this.chunks = new ChunkRenderer(this, this.terrain);
     }
     this.chunks.update(info.x, info.y);
     this.started = true;
@@ -144,7 +147,7 @@ export class WorldScene extends Phaser.Scene {
       this.net.sendInput(input.x, input.y);
       this.reconcile();
     }
-    this.state = stepMovement(this.state, input, dt);
+    this.state = stepMovement(this.state, input, dt, this.terrain);
     this.player.setPosition(this.state.x, this.state.y);
     this.player.setDepth(this.state.y); // 手前のものほど上に描く
 

@@ -6,6 +6,7 @@ import { stepMovement, clamp } from '../src/shared/movement.js';
 import { pickSpawnPoint } from '../src/shared/spawn.js';
 import { randomAppearance } from '../src/shared/appearance.js';
 import { randomSeed } from '../src/shared/random.js';
+import { Terrain } from '../src/shared/terrain.js';
 import { MAX_PLAYERS, VIEW_TILES, facingToCode } from '../src/shared/protocol.js';
 
 const VIEW_PX = VIEW_TILES * TILE_SIZE;
@@ -15,6 +16,7 @@ export class World {
   constructor({ seed = randomSeed(), rng = Math.random } = {}) {
     this.seed = seed;
     this.rng = rng;
+    this.terrain = new Terrain(seed); // サーバーもクライアントと同じ地形を計算して、移動を判定する
     this.players = new Map(); // id -> player
     this.nextId = 1;
   }
@@ -30,7 +32,7 @@ export class World {
   /** プレイヤーを参加させる。スポーン地点と外見はサーバーが決める */
   join() {
     if (this.isFull) return null;
-    const spawn = pickSpawnPoint(this.rng);
+    const spawn = pickSpawnPoint(this.rng, this.terrain);
     const player = {
       id: String(this.nextId++),
       x: spawn.x,
@@ -64,7 +66,7 @@ export class World {
   /** 全員の位置を dtSec 秒だけ進める */
   tick(dtSec) {
     for (const p of this.players.values()) {
-      const next = stepMovement(p, p.input, dtSec);
+      const next = stepMovement(p, p.input, dtSec, this.terrain);
       p.x = next.x;
       p.y = next.y;
       p.facing = next.facing;

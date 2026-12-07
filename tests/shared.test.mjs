@@ -93,3 +93,80 @@ test('接続先の決め方：Render・GitHub Pages・その他', async () => {
   assert.equal(resolveServerUrl(loc('https:', 'ochiman22.github.io')), 'wss://life-world-uhjt.onrender.com/ws');
   assert.equal(resolveServerUrl(loc('https:', 'example.com')), null);
 });
+
+// ---- 地形 ----
+import { Terrain, T, generateTile, isSolidTile } from '../src/shared/terrain.js';
+import { WORLD_TILES } from '../src/shared/constants.js';
+
+test('地形は同じシードなら必ず同じになる', () => {
+  const a = new Terrain(1234);
+  const b = new Terrain(1234);
+  for (let i = 0; i < 3000; i++) {
+    const x = (i * 37) % WORLD_TILES;
+    const y = (i * 91) % WORLD_TILES;
+    assert.equal(a.tileAt(x, y), b.tileAt(x, y));
+    assert.equal(a.tileAt(x, y), generateTile(x, y, 1234));
+  }
+});
+
+test('ワールドの外周は海、内側にはいろいろな地形がある', () => {
+  for (const seed of [1, 42, 777, 2024]) {
+    const t = new Terrain(seed);
+    const seen = new Set();
+    for (let y = 0; y < WORLD_TILES; y++) for (let x = 0; x < WORLD_TILES; x++) seen.add(t.tileAt(x, y));
+    for (const type of [T.SEA, T.SAND, T.GRASS, T.FOREST, T.TREE, T.ROCKY, T.MOUNTAIN, T.RIVER]) {
+      assert.ok(seen.has(type), `seed ${seed} に ${type} がない`);
+    }
+    assert.equal(t.tileAt(0, 0), T.DEEP_SEA);
+    assert.equal(t.tileAt(WORLD_TILES - 1, 100), T.DEEP_SEA);
+    assert.equal(t.tileAt(-5, 10), T.DEEP_SEA);
+  }
+});
+
+test('スポーン地点は歩ける場所で、閉じ込められていない', () => {
+  for (const seed of [1, 42, 777, 2024, 99]) {
+    const t = new Terrain(seed);
+    const rng = mulberry32(seed);
+    for (let i = 0; i < 20; i++) {
+      const p = pickSpawnPoint(rng, t);
+      const tx = Math.floor(p.x / TILE_SIZE);
+      const ty = Math.floor(p.y / TILE_SIZE);
+      assert.ok([T.GRASS, T.SAND].includes(t.tileAt(tx, ty)));
+      assert.equal(t.footBlocked(p.x, p.y), false);
+      assert.ok(t.reachableCount(tx, ty, 1500) >= 1500);
+    }
+  }
+});
+
+/** テスト用の地形：指定したマスだけ通れない */
+function fakeTerrain(solidTiles) {
+  const set = new Set(solidTiles.map(([x, y]) => x + ',' + y));
+  const t = new Terrain(1);
+  t.tileAt = (x, y) => (set.has(x + ',' + y) ? T.MOUNTAIN : T.GRASS);
+  return t;
+}
+
+test('通れない場所には入れず、壁に沿って滑る', () => {
+  const t = fakeTerrain([[11, 10], [11, 9], [11, 11]]); // 右側に縦の壁
+  let s = { x: 10 * 16 + 8, y: 10 * 16 + 8, facing: 'down' };
+  for (let i = 0; i < 30; i++) s = stepMovement(s, { x: 1, y: 0 }, 0.1, t);
+  assert.ok(s.x < 11 * 16, `壁を抜けた: ${s.x}`);
+  const xAtWall = s.x;
+  // 斜め右下に進むと、横は止まり縦だけ進む
+  const before = s.y;
+  s = stepMovement(s, { x: 1, y: 1 }, 0.1, t);
+  assert.equal(s.x, xAtWall);
+  assert.ok(s.y > before);
+});
+
+test('埋まってしまっても抜け出せる', () => {
+  const t = fakeTerrain([[10, 10]]);
+  let s = { x: 10 * 16 + 8, y: 10 * 16 + 8, facing: 'down' };
+  for (let i = 0; i < 10; i++) s = stepMovement(s, { x: -1, y: 0 }, 0.1, t);
+  assert.ok(s.x < 10 * 16 - 4);
+});
+
+test('海・川・木・山は通れず、浅瀬・森の地面・岩場・砂浜は通れる', () => {
+  for (const s of [T.DEEP_SEA, T.SEA, T.RIVER, T.TREE, T.MOUNTAIN]) assert.ok(isSolidTile(s));
+  for (const s of [T.FORD, T.FOREST, T.ROCKY, T.SAND, T.GRASS]) assert.ok(!isSolidTile(s));
+});

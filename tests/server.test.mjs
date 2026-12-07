@@ -31,6 +31,20 @@ async function waitFor(ws, pred, ms = 2000) {
   throw new Error('timeout');
 }
 
+/** 右へ20マス、上下1マスも含めて通れる場所を探す */
+function findOpenRow(terrain) {
+  for (let ty = 20; ty < 236; ty++) {
+    for (let tx = 20; tx < 210; tx++) {
+      let ok = true;
+      for (let dx = 0; dx < 20 && ok; dx++) {
+        for (let dy = -1; dy <= 1 && ok; dy++) if (terrain.isSolid(tx + dx, ty + dy)) ok = false;
+      }
+      if (ok) return { x: tx * TILE_SIZE + 8, y: ty * TILE_SIZE + 8 };
+    }
+  }
+  throw new Error('open row not found');
+}
+
 async function join(port) {
   const ws = await connect(port);
   ws.send(JSON.stringify({ t: 'hello', v: PROTOCOL_VERSION }));
@@ -56,11 +70,15 @@ test('入力するとサーバー側で位置が進み、速度の上限を超�
   const srv = await createServer({ port: 0, log: quiet });
   try {
     const { ws, welcome } = await join(srv.port);
+    // 右に障害物のない場所へ移す（地形によって結果が変わらないように）
+    const open = findOpenRow(srv.world.terrain);
+    const p = srv.world.players.get(welcome.id);
+    p.x = open.x; p.y = open.y;
     ws.send(JSON.stringify({ t: 'in', x: 99, y: 0 })); // 不正に大きい入力
     await new Promise((r) => setTimeout(r, 500));
     ws.inbox.length = 0; // 古い状態を捨てて、最新の状態を待つ
     const snap = await waitFor(ws, (m) => m.t === 's');
-    const moved = snap.you[0] - welcome.you.x;
+    const moved = snap.you[0] - open.x;
     const maxPossible = PLAYER_SPEED_TILES * TILE_SIZE * 0.8; // 0.8秒分を上限の目安に
     assert.ok(moved > 10, `動いていない: ${moved}`);
     assert.ok(moved < maxPossible, `速すぎる: ${moved}`);
