@@ -18,6 +18,7 @@ export const SURVIVAL = {
 export const DEATH_CAUSES = {
   starvation: '餓死',
   dehydration: '脱水',
+  vanished: '消滅（7日間ログインしなかった）',
 };
 
 export function createStats() {

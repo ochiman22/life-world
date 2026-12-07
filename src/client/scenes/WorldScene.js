@@ -20,6 +20,7 @@ import { tryGather, frontAction, Regrowth, GATHER_COOLDOWN_MS } from '../../shar
 import { addItem } from '../../shared/inventory.js';
 import { STARTING_ITEMS } from '../../shared/items.js';
 import { createStats, tickSurvival, useItem, drink, packStats } from '../../shared/survival.js';
+import { isInSafeZone, nearestOutpost, directionName } from '../../shared/outposts.js';
 
 const WALK_FPS = 8;
 const WALK_CYCLE = [1, 0, 2, 0];
@@ -33,6 +34,7 @@ const STATUS_TEXT = {
   online: 'オンライン',
   full: 'サーバーが満員です。しばらく待って再接続します',
   bad_version: '新しいバージョンがあります。ページを再読み込みしてください',
+  kicked: '別の画面でログインしたため切断しました',
 };
 
 export class WorldScene extends Phaser.Scene {
@@ -161,7 +163,8 @@ export class WorldScene extends Phaser.Scene {
   /** 死亡した：その人生の持ち物はすべて失われる */
   die(cause, livedSec) {
     this.dead = true;
-    this.player.setVisible(false);
+    // ログインしていない間に死亡（消滅など）していたときは、まだワールドを表示していない
+    if (this.player) this.player.setVisible(false);
     this.cursor.setVisible(false);
     this.inv = createInventory();
     if (this.invUI) {
@@ -365,5 +368,25 @@ export class WorldScene extends Phaser.Scene {
     const label = STATUS_TEXT[this.status] || '';
     this.ui.status.textContent = this.status === 'online' ? `${label} ${this.onlineCount}人` : label;
     this.ui.status.dataset.state = this.status;
+    this.updatePlace();
+  }
+
+  /** 安全地帯にいるか、いなければ一番近い拠点の方角と距離 */
+  updatePlace() {
+    const el = this.ui.place;
+    if (!el || !this.state || !this.terrain || this.dead) {
+      if (el) el.hidden = true;
+      return;
+    }
+    el.hidden = false;
+    const outposts = this.terrain.outposts;
+    if (isInSafeZone(outposts, this.state.x, this.state.y)) {
+      el.textContent = '安全地帯：ここでログアウトすると世界から消えて安全';
+      el.dataset.safe = '1';
+      return;
+    }
+    const near = nearestOutpost(outposts, this.state.x, this.state.y);
+    el.dataset.safe = '0';
+    el.textContent = near ? `最寄りの拠点：${directionName(near.dx, near.dy)} ${Math.round(near.dist)}マス` : '';
   }
 }

@@ -130,10 +130,52 @@
   .slot.usable { border-color: rgba(233, 196, 106, .55); }
   .slot.usable::after { content: "食べる"; position: absolute; left: 3px; top: 2px; font-size: 10px; color: var(--accent); }
   .slot .n { position: absolute; right: 4px; bottom: 2px; font-size: 12px; font-weight: 700; text-shadow: 0 1px 2px #000; }
+  /* 安全地帯・最寄りの拠点 */
+  #place {
+    position: fixed; z-index: 4; pointer-events: none;
+    top: calc(env(safe-area-inset-top) + 120px); left: calc(env(safe-area-inset-left) + 10px);
+    right: calc(env(safe-area-inset-right) + 10px); width: fit-content;
+    background: var(--panel); padding: 4px 10px; border-radius: 6px; font-size: 13px;
+  }
+  #place[hidden] { display: none; }
+  #place[data-safe="1"] { background: rgba(38, 92, 52, .85); }
+  /* メニュー（引き継ぎコード） */
+  #menuBtn {
+    width: 52px; height: 52px; border-radius: 12px; font-size: 13px; font-weight: 700;
+    right: calc(env(safe-area-inset-right) + 34px); bottom: calc(env(safe-area-inset-bottom) + 186px);
+  }
+  #menu {
+    position: fixed; z-index: 7; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    width: min(92vw, 380px); max-height: 86vh; overflow-y: auto; padding: 16px; border-radius: 12px;
+    background: rgba(24, 30, 18, .96); box-shadow: 0 8px 30px rgba(0, 0, 0, .5);
+    -webkit-user-select: text; user-select: text; touch-action: pan-y;
+  }
+  #menu[hidden] { display: none; }
+  #menu header { display: flex; justify-content: space-between; align-items: center; }
+  #menu h2 { margin: 0; font-size: 17px; }
+  #menu h3 { margin: 16px 0 6px; font-size: 14px; color: var(--accent); }
+  #menu p { margin: 4px 0; font-size: 13px; color: #d8d2c2; }
+  #menuClose { width: 44px; height: 44px; border: 0; border-radius: 8px; background: rgba(255,255,255,.08); color: var(--ink); font-size: 20px; }
+  #tokenCode {
+    display: block; margin: 8px 0; padding: 10px; border-radius: 6px; background: rgba(0, 0, 0, .35);
+    font: 13px/1.4 ui-monospace, Menlo, monospace; overflow-wrap: anywhere; -webkit-user-select: all; user-select: all;
+  }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .mbtn {
+    min-height: 44px; padding: 0 14px; border: 0; border-radius: 8px; font: inherit; font-weight: 700;
+    background: rgba(255, 255, 255, .12); color: var(--ink);
+  }
+  .mbtn.primary { background: var(--accent); color: #2a2412; }
+  #tokenInput {
+    width: 100%; box-sizing: border-box; min-height: 44px; margin: 6px 0 8px; padding: 0 10px;
+    border-radius: 8px; border: 1px solid rgba(255, 255, 255, .2); background: rgba(0, 0, 0, .3);
+    color: var(--ink); font: 16px ui-monospace, Menlo, monospace; -webkit-user-select: text; user-select: text;
+  }
+  #menuMsg { min-height: 1.4em; color: var(--accent); }
   /* お知らせ */
   #toasts {
     position: fixed; z-index: 5; pointer-events: none; left: 50%; transform: translateX(-50%);
-    top: calc(env(safe-area-inset-top) + 126px); display: flex; flex-direction: column; align-items: center; gap: 4px;
+    top: calc(env(safe-area-inset-top) + 156px); display: flex; flex-direction: column; align-items: center; gap: 4px;
   }
   .toast {
     display: flex; align-items: center; gap: 6px; background: var(--panel); padding: 4px 12px 4px 6px;
@@ -187,6 +229,26 @@
     <rect x="2" y="12" width="12" height="2" fill="#8a5a32"/><rect x="7" y="7" width="2" height="2" fill="#e9c46a"/>
   </svg>
 </button>
+<div id="place" hidden></div>
+<button class="btn" id="menuBtn" type="button" aria-label="メニュー" aria-expanded="false">≡</button>
+<section id="menu" hidden aria-label="メニュー">
+  <header><h2>メニュー</h2><button id="menuClose" type="button" aria-label="閉じる">×</button></header>
+  <h3>引き継ぎコード</h3>
+  <p>別の端末で続きから遊ぶためのコードです。<strong>他の人には絶対に教えないでください</strong>（そのキャラを操作されてしまいます）。</p>
+  <code id="tokenCode"></code>
+  <div class="row">
+    <button class="mbtn" id="tokenShow" type="button">表示する</button>
+    <button class="mbtn" id="tokenCopy" type="button">コピー</button>
+  </div>
+  <h3>別の端末から引き継ぐ</h3>
+  <p>前の端末で表示した引き継ぎコードを入力してください。</p>
+  <input id="tokenInput" type="text" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="引き継ぎコード">
+  <button class="mbtn primary" id="tokenApply" type="button">引き継ぐ</button>
+  <p id="menuMsg" aria-live="polite"></p>
+  <h3>ヒント</h3>
+  <p>iPhoneでは、Safariの共有ボタンから「ホーム画面に追加」して遊ぶと、ログイン情報が消えにくくなります。引き継ぎコードも控えておくと安心です。</p>
+  <p>拠点（旗のある石畳の広場）でログアウトすると、キャラは世界から消えて安全です。それ以外の場所では、眠った状態で世界に残ります。</p>
+</section>
 <section id="bag" hidden aria-label="持ち物">
   <header><h2>持ち物</h2><button id="bagClose" type="button" aria-label="閉じる">×</button></header>
   <div id="bagGrid"></div>

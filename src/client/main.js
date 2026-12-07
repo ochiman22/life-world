@@ -5,6 +5,7 @@ import { WorldScene } from './scenes/WorldScene.js';
 import { resolveServerUrl } from './config.js';
 import { InventoryUI } from './ui/InventoryUI.js';
 import { LifeUI } from './ui/LifeUI.js';
+import { AccountUI } from './ui/AccountUI.js';
 
 function start() {
   const errorBox = document.getElementById('error');
@@ -38,6 +39,18 @@ function start() {
     respawn: document.getElementById('respawn'),
   });
 
+  new AccountUI({
+    button: document.getElementById('menuBtn'),
+    panel: document.getElementById('menu'),
+    close: document.getElementById('menuClose'),
+    code: document.getElementById('tokenCode'),
+    show: document.getElementById('tokenShow'),
+    copy: document.getElementById('tokenCopy'),
+    input: document.getElementById('tokenInput'),
+    apply: document.getElementById('tokenApply'),
+    message: document.getElementById('menuMsg'),
+  });
+
   const game = new Phaser.Game({
     type: Phaser.AUTO,
     parent: 'game',
@@ -57,6 +70,7 @@ function start() {
       coords: document.getElementById('coords'),
       status: document.getElementById('status'),
       act: document.getElementById('act'),
+      place: document.getElementById('place'),
     },
     invUI,
     lifeUI,

@@ -134,6 +134,15 @@ function paintTile(p, r, type, tx, ty, terrain) {
       p((ox + 6) % 12 + 1, (oy + 5) % 12 + 2, 2, 1, C.stoneDark);
       break;
 
+    case T.PLAZA:
+      paintPlaza(p, tx, ty);
+      break;
+
+    case T.BEACON:
+      paintPlaza(p, tx, ty);
+      paintBeacon(p);
+      break;
+
     default:
       p(0, 0, 16, 16, '#000');
   }
@@ -223,4 +232,34 @@ function paintTree(p, r) {
   p(5, top + 1, 3, 1, C.canopyLight);
   p(4, top + 2, 2, 2, C.canopyLight);
   p(9, top + 3, 2, 1, C.canopyLight);
+}
+
+/** 拠点の石畳 */
+function paintPlaza(p, tx, ty) {
+  p(0, 0, 16, 16, '#b8ab90');
+  // 石の目地（行ごとにずらす）
+  const shift = (ty % 2) * 4;
+  p(0, 7, 16, 1, '#9b8e74');
+  p(0, 15, 16, 1, '#9b8e74');
+  p((shift + 3) % 16, 0, 1, 7, '#9b8e74');
+  p((shift + 11) % 16, 0, 1, 7, '#9b8e74');
+  p((shift + 7) % 16, 8, 1, 7, '#9b8e74');
+  p((shift + 15) % 16, 8, 1, 7, '#9b8e74');
+  // 明るい角
+  p((shift + 4) % 16, 1, 2, 1, '#cdc2a8');
+  p((shift + 8) % 16, 9, 2, 1, '#cdc2a8');
+  if ((tx * 7 + ty * 3) % 5 === 0) p(5, 11, 1, 1, '#8a7e66');
+}
+
+/** 拠点の旗（安全地帯の目印） */
+function paintBeacon(p) {
+  p(3, 14, 10, 2, 'rgba(0,0,0,0.25)');   // 影
+  p(5, 13, 6, 2, '#7d7365');              // 台座
+  p(5, 13, 6, 1, '#9a8f7e');
+  p(7, 1, 2, 13, '#6b4a2b');              // 柱
+  p(8, 1, 1, 13, '#523820');
+  p(9, 1, 6, 5, '#e9c46a');               // 旗
+  p(9, 5, 5, 1, '#c9a24a');
+  p(11, 2, 2, 2, '#fff4c2');              // 紋章
+  p(7, 0, 2, 1, '#e9c46a');               // 先端
 }

@@ -4,6 +4,7 @@
 
 import { CHUNK_TILES, WORLD_TILES, TILE_SIZE } from './constants.js';
 import { valueNoise, rand01 } from './random.js';
+import { computeOutposts, outpostPart } from './outposts.js';
 
 export const T = {
   DEEP_SEA: 0,
@@ -18,9 +19,11 @@ export const T = {
   FORD: 9,     // 浅瀬（川を渡れる場所）
   BOULDER: 10, // 岩（通れない。砕いて石にする）
   BUSH: 11,    // 木の実の茂み（通れない。木の実が取れる）
+  PLAZA: 12,   // 公共拠点の石畳（安全地帯）
+  BEACON: 13,  // 公共拠点の旗（通れない）
 };
 
-export const TILE_NAMES = ['深い海', '海', '砂浜', '草原', '森', '木', '岩場', '山', '川', '浅瀬', '岩', '木の実の茂み'];
+export const TILE_NAMES = ['深い海', '海', '砂浜', '草原', '森', '木', '岩場', '山', '川', '浅瀬', '岩', '木の実の茂み', '拠点の広場', '拠点の旗'];
 
 /** 水のマスか（海・川・浅瀬）。飲めるかどうかは Terrain.isFreshWater で判定する */
 export function isWaterTile(type) {
@@ -28,7 +31,7 @@ export function isWaterTile(type) {
 }
 
 const SOLID = new Uint8Array(16);
-for (const t of [T.DEEP_SEA, T.SEA, T.TREE, T.MOUNTAIN, T.RIVER, T.BOULDER, T.BUSH]) SOLID[t] = 1;
+for (const t of [T.DEEP_SEA, T.SEA, T.TREE, T.MOUNTAIN, T.RIVER, T.BOULDER, T.BUSH, T.BEACON]) SOLID[t] = 1;
 
 export function isSolidTile(type) {
   return SOLID[type] === 1;
@@ -84,6 +87,21 @@ export class Terrain {
     this.seed = seed;
     this.chunks = new Map(); // "cx,cy" -> Uint8Array(32*32)
     this.overrides = new Map(); // "tx,ty" -> 種類（採集や建築で、生成時から変わったマス）
+    // 公共拠点（安全地帯）の位置。地形から決まるので、サーバーとクライアントで同じになる
+    this.outposts = computeOutposts(
+      seed,
+      (x, y) => generateTile(x, y, seed),
+      isSolidTile,
+      (t) => isWaterTile(t) || t === T.MOUNTAIN,
+    );
+  }
+
+  /** 生成したときの地形（拠点を含む。採集や建築による変化は含まない） */
+  naturalTile(tx, ty) {
+    const part = outpostPart(this.outposts, tx, ty);
+    if (part === 'center') return T.BEACON;
+    if (part === 'plaza') return T.PLAZA;
+    return generateTile(tx, ty, this.seed);
   }
 
   /**
@@ -134,7 +152,7 @@ export class Terrain {
     const cy = Math.floor(ty / CHUNK_TILES);
     this.chunk(cx, cy)[(ty - cy * CHUNK_TILES) * CHUNK_TILES + (tx - cx * CHUNK_TILES)] = type;
     const key = tx + ',' + ty;
-    if (type === generateTile(tx, ty, this.seed)) this.overrides.delete(key);
+    if (type === this.naturalTile(tx, ty)) this.overrides.delete(key);
     else this.overrides.set(key, type);
   }
 
@@ -156,7 +174,7 @@ export class Terrain {
       data = new Uint8Array(CHUNK_TILES * CHUNK_TILES);
       for (let ly = 0; ly < CHUNK_TILES; ly++) {
         for (let lx = 0; lx < CHUNK_TILES; lx++) {
-          data[ly * CHUNK_TILES + lx] = generateTile(cx * CHUNK_TILES + lx, cy * CHUNK_TILES + ly, this.seed);
+          data[ly * CHUNK_TILES + lx] = this.naturalTile(cx * CHUNK_TILES + lx, cy * CHUNK_TILES + ly);
         }
       }
       this.chunks.set(key, data);

@@ -12,6 +12,7 @@ import { tryGather, frontAction, Regrowth, GATHER_COOLDOWN_MS } from '../src/sha
 import { STARTING_ITEMS } from '../src/shared/items.js';
 import { createStats, tickSurvival, useItem, drink, packStats } from '../src/shared/survival.js';
 import { MAX_PLAYERS, VIEW_TILES, facingToCode } from '../src/shared/protocol.js';
+import { isInSafeZone } from '../src/shared/outposts.js';
 
 const VIEW_PX = VIEW_TILES * TILE_SIZE;
 const CELL_RANGE = Math.ceil(VIEW_PX / CHUNK_PX);
@@ -27,35 +28,103 @@ export class World {
     this.regrowth = new Regrowth();
   }
 
+  /** 接続中の人数（上限100人の対象。眠っているキャラは数えない） */
   get count() {
-    return this.players.size;
+    let n = 0;
+    for (const p of this.players.values()) if (p.online) n++;
+    return n;
   }
 
   get isFull() {
-    return this.players.size >= MAX_PLAYERS;
+    return this.count >= MAX_PLAYERS;
   }
 
-  /** プレイヤーを参加させる。スポーン地点と外見はサーバーが決める */
-  join() {
+  /**
+   * 新しい人生を始める。スポーン地点と外見はサーバーが決める
+   * @param {{charId?: string, accountId?: string}} [owner]
+   */
+  join(owner = {}) {
     if (this.isFull) return null;
     const spawn = pickSpawnPoint(this.rng, this.terrain);
+    const inv = createInventory();
+    for (const [id, n] of STARTING_ITEMS) addItem(inv, id, n);
+    return this.addPlayer({
+      x: spawn.x, y: spawn.y, facing: 'down', look: randomAppearance(this.rng),
+      inv: inv.slots.map((s) => (s ? [s.id, s.n] : 0)), stats: createStats(), bornAt: Date.now(),
+    }, { ...owner, online: true });
+  }
+
+  /**
+   * 保存しておいたキャラクターをワールドに戻す
+   * @param {object} data serializePlayer() の結果
+   * @param {{charId, accountId, online}} owner online=false なら眠っている（ログアウト中で世界に残っている）
+   */
+  restore(data, owner) {
+    if (owner.online && this.isFull) return null;
+    return this.addPlayer(data, owner);
+  }
+
+  addPlayer(data, { charId = null, accountId = null, online = true, createdMs = Date.now() }) {
+    const inv = createInventory();
+    (data.inv || []).forEach((s, i) => { if (s && i < inv.slots.length) inv.slots[i] = { id: s[0], n: s[1] }; });
     const player = {
       id: String(this.nextId++),
-      x: spawn.x,
-      y: spawn.y,
-      facing: 'down',
+      charId,
+      accountId,
+      createdMs,
+      online,
+      x: data.x,
+      y: data.y,
+      facing: data.facing || 'down',
       moving: false,
-      look: randomAppearance(this.rng),
+      look: data.look,
       input: { x: 0, y: 0 },
       visible: new Set(), // このプレイヤーに見えている他プレイヤーのid
-      inv: createInventory(),
-      stats: createStats(),
-      bornAt: Date.now(),
+      inv,
+      stats: { ...createStats(), ...data.stats },
+      bornAt: data.bornAt || Date.now(),
       lastActAt: 0,
     };
-    for (const [id, n] of STARTING_ITEMS) addItem(player.inv, id, n);
     this.players.set(player.id, player);
     return player;
+  }
+
+  /** 保存用のデータ（位置・外見・持ち物・生存の数値・生まれた時刻） */
+  serializePlayer(p) {
+    return {
+      x: round1(p.x), y: round1(p.y), facing: p.facing, look: p.look,
+      inv: packInventory(p.inv), stats: { ...p.stats }, bornAt: p.bornAt,
+    };
+  }
+
+  /** ログアウトした場所が安全地帯か */
+  isSafeAt(p) {
+    return isInSafeZone(this.terrain.outposts, p.x, p.y);
+  }
+
+  /** 眠らせる（安全地帯の外でログアウト：世界に残り、空腹・水分は減らない） */
+  sleep(id) {
+    const p = this.players.get(id);
+    if (!p) return;
+    p.online = false;
+    p.input = { x: 0, y: 0 };
+    p.moving = false;
+  }
+
+  findByCharId(charId) {
+    for (const p of this.players.values()) if (p.charId === charId) return p;
+    return null;
+  }
+
+  /** ワールドの保存用データ（変わったマスと、再生待ちの資源） */
+  serializeWorld() {
+    return { tiles: this.terrain.listOverrides(), regrow: this.regrowth.queue.map((r) => ({ ...r })) };
+  }
+
+  /** 保存しておいたワールドの状態を反映する */
+  loadWorld(data) {
+    for (const [tx, ty, v] of data.tiles || []) this.terrain.setTile(tx, ty, v);
+    for (const r of data.regrow || []) this.regrowth.schedule(r.tx, r.ty, r.type, r.at);
   }
 
   leave(id) {
@@ -140,9 +209,10 @@ export class World {
   tick(dtSec) {
     const deaths = [];
     for (const p of this.players.values()) {
+      if (!p.online) continue; // 眠っているキャラは時間が止まっている
       const cause = tickSurvival(p.stats, dtSec);
       if (cause) {
-        deaths.push({ id: p.id, cause, livedSec: Math.round((Date.now() - p.bornAt) / 1000) });
+        deaths.push({ id: p.id, charId: p.charId, cause, livedSec: Math.round((Date.now() - p.bornAt) / 1000), player: p });
         continue;
       }
       const next = stepMovement(p, p.input, dtSec, this.terrain);
@@ -162,7 +232,9 @@ export class World {
   buildSnapshots() {
     const grid = this.buildGrid();
     const out = new Map();
+    const online = this.count;
     for (const me of this.players.values()) {
+      if (!me.online) continue;
       const near = new Set();
       const rows = [];
       const enter = [];
@@ -176,7 +248,7 @@ export class World {
             if (o === me) continue;
             if (Math.abs(o.x - me.x) > VIEW_PX || Math.abs(o.y - me.y) > VIEW_PX) continue;
             near.add(o.id);
-            rows.push([o.id, round1(o.x), round1(o.y), facingToCode(o.facing), o.moving ? 1 : 0]);
+            rows.push([o.id, round1(o.x), round1(o.y), facingToCode(o.facing), o.moving ? 1 : 0, o.online ? 0 : 1]);
             if (!me.visible.has(o.id)) enter.push({ id: o.id, look: o.look });
           }
         }
@@ -190,7 +262,7 @@ export class World {
         you: [round1(me.x), round1(me.y), facingToCode(me.facing), me.moving ? 1 : 0],
         st: packStats(me.stats),
         p: rows,
-        n: this.players.size,
+        n: online,
       };
       if (enter.length) msg.enter = enter;
       if (leave.length) msg.leave = leave;

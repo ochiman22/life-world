@@ -1,6 +1,7 @@
 // サーバーとの通信（接続・自動再接続・入力の送信）
 
 import { PROTOCOL_VERSION, INPUT_SEND_MS, HEARTBEAT_MS } from '../../shared/protocol.js';
+import { loadToken, saveToken } from './tokenStore.js';
 
 const MIN_SEND_GAP_MS = 50;  // 入力を送る最短間隔（1秒に最大20回）
 const RETRY_MAX_MS = 10000;
@@ -34,7 +35,9 @@ export class NetClient {
     }
     this.ws = ws;
     ws.onopen = () => {
-      ws.send(JSON.stringify({ t: 'hello', v: PROTOCOL_VERSION }));
+      // 端末に保存した鍵で自動ログイン（なければサーバーが新しく作って渡してくれる）
+      const token = loadToken();
+      ws.send(JSON.stringify(token ? { t: 'hello', v: PROTOCOL_VERSION, token } : { t: 'hello', v: PROTOCOL_VERSION }));
     };
     ws.onmessage = (e) => {
       let msg;
@@ -68,6 +71,12 @@ export class NetClient {
       this.h.onEvent(msg);
     } else if (msg.t === 'dead') {
       this.h.onDead(msg);
+    } else if (msg.t === 'token') {
+      if (typeof msg.token === 'string') saveToken(msg.token);
+    } else if (msg.t === 'kicked') {
+      // 別の画面・端末で同じアカウントが入った。こちらは再接続しない
+      this.stopped = true;
+      this.h.onStatus('kicked');
     } else if (msg.t === 'full') {
       this.h.onStatus('full');
     } else if (msg.t === 'bad_version') {

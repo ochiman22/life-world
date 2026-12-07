@@ -43,9 +43,13 @@ export class LifeUI {
 
   showDeath(cause, livedSec) {
     this.el.cause.textContent = `死因：${DEATH_CAUSES[cause] || cause}`;
-    const m = Math.floor(livedSec / 60);
-    const s = livedSec % 60;
-    this.el.lived.textContent = `生きた時間：${m}分${s}秒`;
+    const sec = Math.max(0, Math.round(livedSec || 0));
+    const d = Math.floor(sec / 86400);
+    const h = Math.floor((sec % 86400) / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    const s = sec % 60;
+    const text = d > 0 ? `${d}日${h}時間` : h > 0 ? `${h}時間${m}分` : `${m}分${s}秒`;
+    this.el.lived.textContent = `生きた時間：${text}`;
     this.el.respawn.disabled = false;
     this.el.death.hidden = false;
   }

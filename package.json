@@ -1,6 +1,6 @@
 {
   "name": "life-world",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "description": "LIFE WORLD - 自由に人生を生きる2Dオンラインサンドボックス",
   "type": "module",
@@ -9,9 +9,10 @@
   },
   "scripts": {
     "start": "node server/index.js",
-    "test": "node --test tests/shared.test.mjs tests/server.test.mjs tests/gather.test.mjs tests/survival.test.mjs"
+    "test": "node --test tests/shared.test.mjs tests/server.test.mjs tests/gather.test.mjs tests/survival.test.mjs tests/store.test.mjs tests/accounts.test.mjs"
   },
   "dependencies": {
+    "pg": "^8.13.0",
     "ws": "8.21.3"
   }
 }

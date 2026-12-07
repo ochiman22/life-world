@@ -105,8 +105,10 @@ test('地形は同じシードなら必ず同じになる', () => {
     const x = (i * 37) % WORLD_TILES;
     const y = (i * 91) % WORLD_TILES;
     assert.equal(a.tileAt(x, y), b.tileAt(x, y));
-    assert.equal(a.tileAt(x, y), generateTile(x, y, 1234));
+    assert.equal(a.tileAt(x, y), a.naturalTile(x, y));
   }
+  assert.deepEqual(a.outposts, b.outposts); // 公共拠点の位置も同じ
+  assert.ok(a.outposts.length >= 5);
 });
 
 test('ワールドの外周は海、内側にはいろいろな地形がある', () => {

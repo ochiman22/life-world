@@ -21,7 +21,7 @@ export class RemotePlayers {
     if (msg.enter) for (const e of msg.enter) this.looks.set(e.id, e.look);
     if (msg.leave) for (const id of msg.leave) this.remove(id);
 
-    for (const [id, x, y, f, m] of msg.p) {
+    for (const [id, x, y, f, m, z] of msg.p) {
       let r = this.players.get(id);
       if (!r) {
         const look = this.looks.get(id);
@@ -32,6 +32,12 @@ export class RemotePlayers {
       r.ty = y;
       r.facing = codeToFacing(f);
       r.moving = m === 1;
+      // 眠っている（ログアウト中で世界に残っている）キャラは薄く表示する
+      const sleeping = z === 1;
+      if (r.sleeping !== sleeping) {
+        r.sleeping = sleeping;
+        r.sprite.setAlpha(sleeping ? 0.55 : 1);
+      }
     }
   }
 
