@@ -10,6 +10,10 @@ const NOTICE_TEXT = {
   drank: '水を飲んだ',
   salt_water: '海の水はそのままでは飲めない（煮沸が必要）',
   not_hungry: 'お腹はいっぱいです',
+  no_seed: '種がない（草むらを採集すると見つかることがある）',
+  no_water: '水がない（川や湖で「くむ」）',
+  watered: '水をやった',
+  growing: '育っている。明日まで待とう',
 };
 
 export class InventoryUI {
@@ -128,7 +132,12 @@ export class InventoryUI {
       this.toast(`${itemName(item)}を食べた`, itemIconUrl(item));
       return;
     }
-    this.toast(NOTICE_TEXT[code] || code, null, code === 'inv_full' || code === 'not_hungry');
+    if (code === 'planted') {
+      this.toast(`${itemName(item)}をまいた`, itemIconUrl(item));
+      return;
+    }
+    const warn = ['inv_full', 'not_hungry', 'no_seed', 'no_water', 'salt_water'].includes(code);
+    this.toast(NOTICE_TEXT[code] || code, null, warn);
   }
 
   toast(text, icon, warn = false) {

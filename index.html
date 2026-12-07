@@ -34,6 +34,12 @@
   /* ゲームは画面の実ピクセルで描き、表示は画面いっぱいに固定する */
   #game canvas { display: block; width: 100% !important; height: 100% !important; image-rendering: pixelated; }
   #touch { z-index: 2; touch-action: none; }
+  /* 夜の暗さ（ゲーム画面の上、操作やUIの下） */
+  #night {
+    position: fixed; inset: 0; z-index: 1; pointer-events: none; opacity: 0;
+    background: radial-gradient(ellipse at 50% 55%, rgba(14, 20, 52, .55), rgba(6, 9, 28, 1) 75%);
+    transition: opacity 2s linear;
+  }
   button { font-family: var(--font); }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
@@ -118,6 +124,8 @@
   #status[data-state="connecting"]::before, #status[data-state="reconnecting"]::before { color: var(--accent); }
   #status[data-state="full"]::before, #status[data-state="bad_version"]::before, #status[data-state="kicked"]::before { color: #ef6f5e; }
   #coords { color: var(--dim); font-variant-numeric: tabular-nums; }
+  #clock { color: var(--accent); font-variant-numeric: tabular-nums; }
+  @media (max-width: 420px) { #coords { display: none; } }
   .icons { display: flex; gap: 8px; }
   .ibtn {
     position: relative; width: 44px; height: 44px; padding: 0; display: grid; place-items: center;
@@ -254,6 +262,7 @@
 </head>
 <body>
 <div id="game"></div>
+<div id="night"></div>
 <div id="touch"></div>
 <div id="stick"><div><div id="knob"></div></div></div>
 
@@ -277,7 +286,7 @@
 <!-- 右上：ミニマップとボタン -->
 <div id="mapbox">
   <div id="minimapFrame" class="frame"><canvas id="minimap" aria-label="ミニマップ"></canvas></div>
-  <div id="netline"><span id="status" data-state="offline">オフライン</span><span id="coords">X - Y -</span></div>
+  <div id="netline"><span id="clock">--:--</span><span id="status" data-state="offline">オフライン</span><span id="coords">X - Y -</span></div>
   <div class="icons">
     <button class="ibtn frame" id="mapBtn" type="button" aria-label="地図" aria-expanded="false">
       <svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
@@ -308,7 +317,7 @@
 <div id="hotbar" class="frame" aria-label="ホットバー"></div>
 <button class="frame" id="act" type="button" aria-label="採集">採集</button>
 
-<div id="help" class="frame">ドラッグで移動<br>「採集」で素材や木の実を取る・水辺では「飲む」<br>食べ物は下の枠をタップで食べる</div>
+<div id="help" class="frame">ドラッグで移動。右下のボタンは目の前に合わせて変わる<br>（採集・耕す・種まき・水やり・収穫・飲む・くむ）<br>食べ物は下の枠をタップで食べる</div>
 <div id="toasts" aria-live="polite"></div>
 
 <!-- 窓：持ち物 -->

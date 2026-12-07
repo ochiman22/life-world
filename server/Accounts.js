@@ -152,6 +152,8 @@ export function welcomeMessage(world, player) {
     you: { x: player.x, y: player.y, f: facingToCode(player.facing), look: player.look },
     n: world.count,
     tiles: world.terrain.listOverrides(),
+    crops: world.farm.serialize().crops,
+    now: Date.now(), // 時計を合わせるため（ゲーム内時間は現実の時刻から計算する）
     inv: packInventory(player.inv),
   };
 }

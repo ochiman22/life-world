@@ -6,14 +6,18 @@
 
 import { CHUNK_PX, CHUNK_TILES, WORLD_CHUNKS, CHUNK_LOAD_RADIUS, TILE_SIZE } from '../../shared/constants.js';
 import { paintChunk } from './groundPainter.js';
-import { ensureObjectTextures, objectFor } from './objectArt.js';
+import { ensureObjectTextures, objectFor, cropObjectFor } from './objectArt.js';
 
 const GROUND_DEPTH = -100000;
 
 export class ChunkRenderer {
-  constructor(scene, terrain) {
+  /**
+   * @param {(tx: number, ty: number) => object|null} [cropAt] そのマスの作物（畑の絵と作物の絵に使う）
+   */
+  constructor(scene, terrain, cropAt = () => null) {
     this.scene = scene;
     this.terrain = terrain;
+    this.cropAt = cropAt;
     this.seed = terrain.seed;
     this.loaded = new Map(); // key -> {image, objects: Map<"tx,ty", sprite>}
     this.lastCenter = null;
@@ -68,13 +72,13 @@ export class ChunkRenderer {
   paintGround(x, y) {
     const key = chunkKey(x, y);
     if (this.scene.textures.exists(key)) this.scene.textures.remove(key);
-    this.scene.textures.addCanvas(key, paintChunk(x, y, this.terrain));
+    this.scene.textures.addCanvas(key, paintChunk(x, y, this.terrain, this.cropAt));
     return this.scene.add.image(x * CHUNK_PX, y * CHUNK_PX, key).setOrigin(0, 0).setDepth(GROUND_DEPTH);
   }
 
   /** マスに立つ物のスプライト（足元の位置で前後を決める） */
   makeObject(tx, ty) {
-    const obj = objectFor(this.terrain.tileAt(tx, ty), tx, ty, this.seed);
+    const obj = objectFor(this.terrain.tileAt(tx, ty), tx, ty, this.seed) || cropObjectFor(this.cropAt(tx, ty));
     if (!obj) return null;
     const baseY = ty * TILE_SIZE + TILE_SIZE - 2;
     return this.scene.add.image(tx * TILE_SIZE + TILE_SIZE / 2, baseY, obj.key)

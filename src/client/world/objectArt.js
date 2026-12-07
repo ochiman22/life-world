@@ -15,6 +15,7 @@ const OBJECTS = {
   [T.BOULDER]: { variants: ['rock-0', 'rock-1', 'rock-2'] },
   [T.BUSH]: { variants: ['bush-0', 'bush-1'] },
   [T.BEACON]: { variants: ['beacon'] },
+  [T.TALL_GRASS]: { variants: ['tallgrass-0', 'tallgrass-1'] },
 };
 
 const LEAF_A = { base: '#3f8f2c', dark: '#2a6a22', deep: '#1c4c18', light: '#5fb03a', hi: '#9ad55c', line: '#173a12' };
@@ -35,6 +36,15 @@ const ART = {
   'bush-0': () => bush(0),
   'bush-1': () => bush(1),
   beacon: () => beacon(),
+  'tallgrass-0': () => tallGrass(0),
+  'tallgrass-1': () => tallGrass(1),
+  'crop-wheat-0': () => sprout('#6fb84a'),
+  'crop-wheat-1': () => wheat(1),
+  'crop-wheat-2': () => wheat(2),
+  'crop-wheat-3': () => wheat(3),
+  'crop-carrot-0': () => sprout('#5fae4a'),
+  'crop-carrot-1': () => carrot(1),
+  'crop-carrot-2': () => carrot(2),
 };
 
 let registered = false;
@@ -58,6 +68,14 @@ export function objectFor(type, tx, ty, seed) {
   if (!def) return null;
   const key = def.variants[Math.floor(rand01(tx, ty, seed + 991) * def.variants.length)];
   return { key, originY: origins.get(key) ?? 1 };
+}
+
+/** 作物のスプライト（段階ごとに絵が変わる） */
+export function cropObjectFor(crop) {
+  if (!crop) return null;
+  const key = `crop-${crop.c}-${crop.s}`;
+  if (!origins.has(key)) return null;
+  return { key, originY: origins.get(key) };
 }
 
 // ---- 絵 ----
@@ -244,6 +262,85 @@ function beacon() {
   p.rect(13, 6, 3, 3, '#fff4c2');
   p.set(14, 7, '#c9963a');
   p.outline('#2a1a0c');
+  return { canvas: p.toCanvas(), baseY };
+}
+
+/** 草むら（背の高い草の束。通れる） */
+function tallGrass(v) {
+  const w = 16;
+  const h = 18;
+  const p = new Pixels(w, h);
+  const baseY = h - 3;
+  p.underEllipse(8, baseY, 6, 1.5, 'rgba(10, 30, 5, 0.25)');
+  const blades = v
+    ? [[3, 8, -1], [5, 4, 0], [7, 2, 0], [9, 5, 1], [11, 7, 1], [6, 7, -1], [10, 9, 0]]
+    : [[2, 9, -1], [4, 5, 0], [6, 3, -1], [8, 2, 0], [10, 4, 1], [12, 8, 1], [8, 7, 0]];
+  blades.forEach(([x, top, lean], i) => {
+    for (let y = top; y <= baseY; y++) {
+      const bend = Math.round(lean * (baseY - y) / 6);
+      const col = y < top + 2 ? '#a6d65e' : i % 2 ? '#4f8f26' : '#5fa32e';
+      p.set(x + bend, y, col);
+      if (y > baseY - 4) p.set(x + bend + 1, y, '#3c7420');
+    }
+  });
+  p.outline('#1d3d10');
+  return { canvas: p.toCanvas(), baseY };
+}
+
+/** 芽 */
+function sprout(color) {
+  const p = new Pixels(12, 12);
+  const baseY = 10;
+  p.rect(5, 6, 1, 4, '#4a8a2a');
+  p.rect(3, 5, 2, 1, color);
+  p.rect(2, 4, 2, 1, color);
+  p.rect(6, 4, 2, 1, color);
+  p.rect(7, 3, 2, 1, shade(color, 0.25));
+  p.outline('#1d3d10');
+  return { canvas: p.toCanvas(), baseY };
+}
+
+/** 小麦（1: 若い 2: 伸びた 3: 実った） */
+function wheat(stage) {
+  const w = 14;
+  const h = stage === 1 ? 14 : 20;
+  const p = new Pixels(w, h);
+  const baseY = h - 2;
+  const top = stage === 1 ? 6 : 3;
+  const ripe = stage === 3;
+  const stem = ripe ? '#c9a640' : '#5d9a34';
+  const stemDark = ripe ? '#a6822c' : '#447a26';
+  for (const [x, lean] of [[3, -1], [5, 0], [7, 0], [9, 1], [11, 1]]) {
+    for (let y = top + 2; y <= baseY; y++) p.set(x + Math.round(lean * (baseY - y) / 8), y, (x + y) % 3 ? stem : stemDark);
+    if (stage >= 2) {
+      // 穂
+      const hx = x + lean;
+      const head = ripe ? ['#f2d36a', '#d8b04a'] : ['#9cc75a', '#7aa844'];
+      for (let y = top - 1; y < top + 3; y++) p.set(hx, y, head[(y + x) % 2]);
+      p.set(hx - 1, top + 1, head[1]);
+      p.set(hx + 1, top, head[1]);
+    }
+  }
+  p.outline(ripe ? '#4a3510' : '#1d3d10');
+  return { canvas: p.toCanvas(), baseY };
+}
+
+/** にんじん（1: 葉が出た 2: 実った＝土からオレンジが見える） */
+function carrot(stage) {
+  const p = new Pixels(14, 14);
+  const baseY = 12;
+  const leaf = '#4f9e34';
+  const leafLight = '#79c24c';
+  for (const [x, top] of [[4, 4], [6, 2], [8, 3], [10, 5]]) {
+    for (let y = top; y < 10; y++) p.set(x + (y < 6 ? (x < 7 ? -1 : 1) : 0), y, y < top + 2 ? leafLight : leaf);
+  }
+  p.rect(5, 8, 5, 2, leaf);
+  if (stage >= 2) {
+    p.rect(5, 10, 4, 2, '#e8822e');
+    p.rect(5, 10, 2, 1, '#f6a650');
+    p.set(9, 10, '#c96a20');
+  }
+  p.outline('#1d3d10');
   return { canvas: p.toCanvas(), baseY };
 }
 

@@ -8,9 +8,12 @@ import { randomAppearance } from '../src/shared/appearance.js';
 import { randomSeed } from '../src/shared/random.js';
 import { Terrain, FOOT_HALF_W, FOOT_UP, FOOT_DOWN } from '../src/shared/terrain.js';
 import { createInventory, packInventory, addItem } from '../src/shared/inventory.js';
-import { tryGather, frontAction, Regrowth, GATHER_COOLDOWN_MS } from '../src/shared/gather.js';
+import { Regrowth, GATHER_COOLDOWN_MS } from '../src/shared/gather.js';
+import { performAction } from '../src/shared/actions.js';
+import { Farm, packCrop } from '../src/shared/farming.js';
+import { gameClock } from '../src/shared/time.js';
 import { STARTING_ITEMS } from '../src/shared/items.js';
-import { createStats, tickSurvival, useItem, drink, packStats } from '../src/shared/survival.js';
+import { createStats, tickSurvival, useItem, packStats } from '../src/shared/survival.js';
 import { MAX_PLAYERS, VIEW_TILES, facingToCode } from '../src/shared/protocol.js';
 import { isInSafeZone } from '../src/shared/outposts.js';
 
@@ -27,6 +30,13 @@ export class World {
     this.nextId = 1;
     this.remaining = new Map(); // 採集中のマスの残り回数
     this.regrowth = new Regrowth();
+    this.farm = new Farm();      // 作物と畑
+    this.now = () => Date.now(); // テストで時刻を進められるように
+  }
+
+  /** 今日（ゲーム内の日付） */
+  get day() {
+    return gameClock(this.now()).day;
   }
 
   /** 接続中の人数（上限100人の対象。眠っているキャラは数えない） */
@@ -119,13 +129,18 @@ export class World {
 
   /** ワールドの保存用データ（変わったマスと、再生待ちの資源） */
   serializeWorld() {
-    return { tiles: this.terrain.listOverrides(), regrow: this.regrowth.queue.map((r) => ({ ...r })) };
+    return {
+      tiles: this.terrain.listOverrides(),
+      regrow: this.regrowth.queue.map((r) => ({ ...r })),
+      farm: this.farm.serialize(),
+    };
   }
 
   /** 保存しておいたワールドの状態を反映する */
   loadWorld(data) {
     for (const [tx, ty, v] of data.tiles || []) this.terrain.setTile(tx, ty, v);
     for (const r of data.regrow || []) this.regrowth.schedule(r.tx, r.ty, r.type, r.at);
+    this.farm.load(data.farm);
   }
 
   leave(id) {
@@ -166,7 +181,8 @@ export class World {
   }
 
   /**
-   * 採集する。送るメッセージを返す（このクラスは通信をしない）
+   * 採集ボタンの行動（採集・耕す・種まき・水やり・収穫・飲む・水をくむ）。送るメッセージを返す
+   * このクラスは通信をしない。self = 本人だけに、all = 全員に送る
    * @returns {{self: object[], all: object[]}}
    */
   act(id, nowMs) {
@@ -174,26 +190,16 @@ export class World {
     const p = this.players.get(id);
     if (!p || nowMs - p.lastActAt < GATHER_COOLDOWN_MS) return out;
     p.lastActAt = nowMs;
-    const front = frontAction(this.terrain, p.x, p.y, p.facing);
-    if (front && front.kind === 'drink') {
-      drink(p.stats);
-      out.self.push({ t: 'notice', c: 'drank' });
-      return out;
-    }
-    if (front && front.kind === 'salt') {
-      out.self.push({ t: 'notice', c: 'salt_water' });
-      return out;
-    }
-    const r = tryGather({ terrain: this.terrain, remaining: this.remaining, inv: p.inv, x: p.x, y: p.y, facing: p.facing });
-    if (!r.ok) {
-      if (r.reason === 'full') out.self.push({ t: 'notice', c: 'inv_full' });
-      return out;
-    }
-    out.self.push({ t: 'inv', s: packInventory(p.inv) }, { t: 'gain', i: r.item, n: r.n });
-    if (r.depleted) {
-      out.all.push({ t: 'tile', x: r.tx, y: r.ty, v: r.newType });
-      this.regrowth.schedule(r.tx, r.ty, r.oldType, nowMs + r.rule.regrowSec * 1000);
-    }
+    const r = performAction({
+      terrain: this.terrain, farm: this.farm, remaining: this.remaining, inv: p.inv, stats: p.stats,
+      x: p.x, y: p.y, facing: p.facing, day: this.day, rng: this.rng,
+    });
+    if (r.invChanged) out.self.push({ t: 'inv', s: packInventory(p.inv) });
+    for (const g of r.gains) out.self.push({ t: 'gain', i: g.i, n: g.n });
+    for (const n of r.notices) out.self.push({ t: 'notice', ...n });
+    for (const [x, y, v] of r.tiles) out.all.push({ t: 'tile', x, y, v });
+    for (const [x, y, crop] of r.crops) out.all.push({ t: 'crop', x, y, c: packCrop(crop) });
+    if (r.regrow) this.regrowth.schedule(r.regrow.tx, r.regrow.ty, r.regrow.type, nowMs + r.regrow.afterSec * 1000);
     return out;
   }
 
@@ -206,10 +212,14 @@ export class World {
     return [{ t: 'inv', s: packInventory(p.inv) }, { t: 'notice', c: 'ate', i: r.item }];
   }
 
-  /** 時間で起きること（資源の再生）。全員に送るメッセージを返す */
+  /** 時間で起きること（資源の再生・日の変わり目の作物の成長）。全員に送るメッセージを返す */
   update(nowMs) {
     const restored = this.regrowth.update(this.terrain, nowMs, (tx, ty) => !this.someoneOn(tx, ty));
-    return restored.map(([x, y, v]) => ({ t: 'tile', x, y, v }));
+    const msgs = restored.map(([x, y, v]) => ({ t: 'tile', x, y, v }));
+    const changed = this.farm.newDay(this.terrain, gameClock(nowMs).day);
+    for (const [x, y, crop] of changed.crops) msgs.push({ t: 'crop', x, y, c: packCrop(crop) });
+    for (const [x, y, v] of changed.tiles) msgs.push({ t: 'tile', x, y, v });
+    return msgs;
   }
 
   /** そのマスに誰かの足元が重なっているか（重なっていたら木や岩を戻さない） */

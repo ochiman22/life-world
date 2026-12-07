@@ -1,4 +1,4 @@
-// ワールド画面：スポーン、移動、カメラ、チャンク読み込み、他プレイヤーの表示、採集
+// ワールド画面：スポーン、移動、カメラ、チャンク読み込み、他プレイヤーの表示、採集・農業、昼と夜
 //
 // オンライン時：スポーン地点・外見・ワールドのシードはサーバーが決める。
 //   自分の移動は手元ですぐ反映し（予測）、サーバーの位置とずれたら補正する。
@@ -16,10 +16,13 @@ import { createCharacterTextures, charTextureKey, CHAR_ORIGIN_Y } from '../playe
 import { RemotePlayers } from '../player/RemotePlayers.js';
 import { NetClient } from '../net/NetClient.js';
 import { createInventory, unpackInventory } from '../../shared/inventory.js';
-import { tryGather, frontAction, Regrowth, GATHER_COOLDOWN_MS } from '../../shared/gather.js';
+import { Regrowth, GATHER_COOLDOWN_MS } from '../../shared/gather.js';
+import { frontAction, performAction, ACTION_LABELS } from '../../shared/actions.js';
+import { Farm, unpackCrop } from '../../shared/farming.js';
+import { gameClock, darkness, phaseName } from '../../shared/time.js';
 import { addItem } from '../../shared/inventory.js';
 import { STARTING_ITEMS } from '../../shared/items.js';
-import { createStats, tickSurvival, useItem, drink, packStats } from '../../shared/survival.js';
+import { createStats, tickSurvival, useItem, packStats } from '../../shared/survival.js';
 import { isInSafeZone, nearestOutpost, directionName } from '../../shared/outposts.js';
 
 const WALK_FPS = 8;
@@ -83,7 +86,7 @@ export class WorldScene extends Phaser.Scene {
       this.net = new NetClient(this.serverUrl, {
         onWelcome: (m) => this.startWorld({
           id: m.id, seed: m.seed, x: m.you.x, y: m.you.y, facing: codeToFacing(m.you.f), look: m.you.look,
-          tiles: m.tiles || [], inv: unpackInventory(m.inv || []),
+          tiles: m.tiles || [], crops: m.crops || [], now: m.now, inv: unpackInventory(m.inv || []),
         }, m.n),
         onSnapshot: (m) => this.onSnapshot(m),
         onEvent: (m) => this.onEvent(m),
@@ -110,6 +113,7 @@ export class WorldScene extends Phaser.Scene {
     this.bornAt = Date.now();
     this.startWorld({
       id: 'local', seed, x: spawn.x, y: spawn.y, facing: 'down', look: randomAppearance(), tiles, inv,
+      crops: this.farm ? this.farm.serialize().crops : [], keepFarm: true,
     }, 1);
   }
 
@@ -139,11 +143,18 @@ export class WorldScene extends Phaser.Scene {
       this.player.setTexture(this.currentTexture).setPosition(info.x, info.y).setVisible(true);
     }
 
-    // サーバーと同じシードから同じ地形を作り、採集などで変わったマスを反映する
+    // 時計：サーバーの時刻に合わせる（ゲーム内時間は現実の時刻から計算する）
+    if (Number.isFinite(info.now)) this.timeOffset = info.now - Date.now();
+
+    // サーバーと同じシードから同じ地形を作り、採集などで変わったマスと作物を反映する
     if (this.chunks) this.chunks.destroy();
     this.terrain = new Terrain(info.seed);
     for (const [tx, ty, v] of info.tiles) this.terrain.setTile(tx, ty, v);
-    this.chunks = new ChunkRenderer(this, this.terrain);
+    if (!(info.keepFarm && this.farm)) {
+      this.farm = new Farm();
+      this.farm.load({ crops: info.crops || [] });
+    }
+    this.chunks = new ChunkRenderer(this, this.terrain, (tx, ty) => this.farm.cropAt(tx, ty));
     this.chunks.update(info.x, info.y, this.viewHalfSize());
     this.inv = info.inv;
     if (this.invUI) this.invUI.setInventory(this.inv);
@@ -151,9 +162,15 @@ export class WorldScene extends Phaser.Scene {
     this.updateHud();
   }
 
+  /** 今の時刻（サーバーに合わせたもの） */
+  gameNow() {
+    return Date.now() + (this.timeOffset || 0);
+  }
+
   onSnapshot(msg) {
     if (!this.started) return;
     this.onlineCount = msg.n;
+    if (msg.st) this.lastStats = { hp: msg.st[0], food: msg.st[1], water: msg.st[2] };
     this.serverPos = { x: msg.you[0], y: msg.you[1], moving: msg.you[3] === 1 };
     if (msg.st && this.lifeUI) this.lifeUI.setStats(msg.st, (t) => this.invUI && this.invUI.toast(t, null, true));
     this.remotes.applySnapshot(msg);
@@ -164,6 +181,9 @@ export class WorldScene extends Phaser.Scene {
     if (!this.started) return;
     if (msg.t === 'tile') {
       this.terrain.setTile(msg.x, msg.y, msg.v);
+      this.chunks.refreshTile(msg.x, msg.y);
+    } else if (msg.t === 'crop') {
+      this.farm.setCrop(msg.x, msg.y, unpackCrop(msg.c));
       this.chunks.refreshTile(msg.x, msg.y);
     } else if (msg.t === 'inv') {
       this.inv = unpackInventory(msg.s);
@@ -216,7 +236,7 @@ export class WorldScene extends Phaser.Scene {
     this.lifeUI.setStats(packStats(this.localStats));
   }
 
-  /** 採集する・水を飲む（オンラインはサーバーに頼む。オフラインは手元で同じルールを使う） */
+  /** 採集ボタンの行動（オンラインはサーバーに頼む。オフラインは手元で同じルールを使う） */
   gather(now) {
     if (now - this.lastActAt < GATHER_COOLDOWN_MS) return;
     this.lastActAt = now;
@@ -225,30 +245,18 @@ export class WorldScene extends Phaser.Scene {
       this.net.act();
       return;
     }
-    const front = frontAction(this.terrain, this.state.x, this.state.y, this.state.facing);
-    if (front && front.kind === 'drink') {
-      drink(this.localStats);
-      this.onEvent({ t: 'notice', c: 'drank' });
-      return;
-    }
-    if (front && front.kind === 'salt') {
-      this.onEvent({ t: 'notice', c: 'salt_water' });
-      return;
-    }
-    const r = tryGather({
-      terrain: this.terrain, remaining: this.localRemaining, inv: this.inv,
-      x: this.state.x, y: this.state.y, facing: this.state.facing,
+    const r = performAction({
+      terrain: this.terrain, farm: this.farm, remaining: this.localRemaining, inv: this.inv,
+      stats: this.localStats, x: this.state.x, y: this.state.y, facing: this.state.facing,
+      day: gameClock(this.gameNow()).day,
     });
-    if (!r.ok) {
-      if (r.reason === 'full') this.onEvent({ t: 'notice', c: 'inv_full' });
-      return;
-    }
-    this.onEvent({ t: 'inv', s: this.inv.slots.map((x) => (x ? [x.id, x.n] : 0)) });
-    this.onEvent({ t: 'gain', i: r.item, n: r.n });
-    if (r.depleted) {
-      this.chunks.refreshTile(r.tx, r.ty);
-      this.localRegrowth.schedule(r.tx, r.ty, r.oldType, Date.now() + r.rule.regrowSec * 1000);
-    }
+    if (r.invChanged) this.onEvent({ t: 'inv', s: this.inv.slots.map((x) => (x ? [x.id, x.n] : 0)) });
+    for (const g of r.gains) this.onEvent({ t: 'gain', i: g.i, n: g.n });
+    for (const n of r.notices) this.onEvent({ t: 'notice', ...n });
+    for (const [tx, ty] of r.tiles) this.chunks.refreshTile(tx, ty);
+    for (const [tx, ty] of r.crops) this.chunks.refreshTile(tx, ty);
+    if (r.regrow) this.localRegrowth.schedule(r.regrow.tx, r.regrow.ty, r.regrow.type, Date.now() + r.regrow.afterSec * 1000);
+    if (this.lifeUI) this.lifeUI.setStats(packStats(this.localStats));
   }
 
   /** 目の前の採集できるマスに枠を出す */
@@ -270,11 +278,16 @@ export class WorldScene extends Phaser.Scene {
   }
 
   updateCursor(dt) {
-    const front = frontAction(this.terrain, this.state.x, this.state.y, this.state.facing);
-    this.cursor.setVisible(!!front);
-    if (front) this.cursor.setPosition(front.tx * TILE_SIZE, front.ty * TILE_SIZE);
-    // ボタンの文字：水の前なら「飲む」（海水の前でも表示し、押すと飲めない理由を出す）
-    const label = front && (front.kind === 'drink' || front.kind === 'salt') ? '飲む' : '採集';
+    const front = frontAction({
+      terrain: this.terrain, farm: this.farm, stats: this.net ? this.lastStats : this.localStats,
+      x: this.state.x, y: this.state.y, facing: this.state.facing,
+    });
+    // 目の前で何かできるときだけ枠を出す（「耕す」は草地ならどこでもできるので枠は出さない）
+    const show = !!front.kind && front.kind !== 'till';
+    this.cursor.setVisible(show);
+    if (show) this.cursor.setPosition(front.tx * TILE_SIZE, front.ty * TILE_SIZE);
+    // ボタンの文字：目の前でできること（採集・耕す・種まき・水やり・収穫・飲む・くむ）
+    const label = ACTION_LABELS[front.kind] || '採集';
     if (this.ui.act && this.ui.act.textContent !== label) this.ui.act.textContent = label;
     this.cursorFlash = Math.max(0, this.cursorFlash - dt);
     this.cursor.setAlpha(this.cursorFlash > 0 ? 0.4 : 1);
@@ -360,7 +373,23 @@ export class WorldScene extends Phaser.Scene {
       this.currentTexture = key;
     }
 
-    if (this.controls.actionHeld) this.gather(performance.now());
+    // 押し続けている間は、押し始めたときと同じ種類の行動だけをくり返す
+    // （木を切り倒したあと、そのまま足元を耕してしまう、などを防ぐ）
+    if (this.controls.actionHeld) {
+      const kind = frontAction({
+        terrain: this.terrain, farm: this.farm, stats: this.net ? this.lastStats : this.localStats,
+        x: this.state.x, y: this.state.y, facing: this.state.facing,
+      }).kind;
+      if (this.heldKind === undefined) this.heldKind = kind;
+      if (kind && kind === this.heldKind) this.gather(performance.now());
+    } else {
+      this.heldKind = undefined;
+    }
+    if (!this.net && this.farm) {
+      const changed = this.farm.newDay(this.terrain, gameClock(this.gameNow()).day);
+      for (const [tx, ty] of changed.crops) this.chunks.refreshTile(tx, ty);
+      for (const [tx, ty] of changed.tiles) this.chunks.refreshTile(tx, ty);
+    }
     if (this.localRegrowth) {
       const onTile = (tx, ty) => Math.floor(this.state.x / TILE_SIZE) === tx && Math.floor(this.state.y / TILE_SIZE) === ty;
       for (const [tx, ty] of this.localRegrowth.update(this.terrain, Date.now(), (tx, ty) => !onTile(tx, ty))) {
@@ -390,10 +419,22 @@ export class WorldScene extends Phaser.Scene {
     this.ui.status.textContent = this.status === 'online' ? `${label} ${this.onlineCount}人` : label;
     this.ui.status.dataset.state = this.status;
     this.updatePlace();
+    this.updateTime();
     if (this.ui.minimap && this.state && this.terrain && !this.dead) {
       const others = [...this.remotes.players.values()].map((r) => ({ x: r.sprite.x, y: r.sprite.y, sleeping: r.sleeping }));
       this.ui.minimap.draw(this.terrain, this.state, others);
     }
+  }
+
+  /** 時刻の表示と、夜の暗さ */
+  updateTime() {
+    const clock = gameClock(this.gameNow());
+    if (this.ui.clock) {
+      const hh = String(clock.hour).padStart(2, '0');
+      const mm = String(clock.minute - (clock.minute % 10)).padStart(2, '0');
+      this.ui.clock.textContent = `${phaseName(clock.hour)} ${hh}:${mm}`;
+    }
+    if (this.ui.night) this.ui.night.style.opacity = (darkness(clock.frac) * 0.62).toFixed(3);
   }
 
   /** 安全地帯にいるか、いなければ一番近い拠点の方角と距離 */

@@ -3,7 +3,7 @@
 // 取り尽くすとマスが変わり（木→森の地面、岩→岩場）、しばらくすると元に戻る。
 
 import { TILE_SIZE } from './constants.js';
-import { T, isWaterTile } from './terrain.js';
+import { T } from './terrain.js';
 import { addItem, spaceFor } from './inventory.js';
 
 // 仮の値：採集できる回数・再生までの秒数
@@ -11,6 +11,11 @@ export const GATHERABLE = {
   [T.TREE]: { item: 'wood', yields: 3, after: T.FOREST, regrowSec: 600 },
   [T.BOULDER]: { item: 'stone', yields: 3, after: T.ROCKY, regrowSec: 900 },
   [T.BUSH]: { item: 'berry', yields: 2, after: T.GRASS, regrowSec: 300 },
+  // 草むら：草が取れ、ときどき種が出る（小麦 6割・にんじん 4割）
+  [T.TALL_GRASS]: {
+    item: 'fiber', yields: 1, after: T.GRASS, regrowSec: 600,
+    extra: { chance: 0.3, pick: [['seed_wheat', 0.6], ['seed_carrot', 0.4]] },
+  },
 };
 
 export const GATHER_COOLDOWN_MS = 400; // 採集1回の間隔
@@ -30,16 +35,6 @@ export function isGatherable(type) {
   return Object.prototype.hasOwnProperty.call(GATHERABLE, type);
 }
 
-/** 目の前のマスで何ができるか：'gather'（採集）・'drink'（真水を飲む）・'salt'（海水：そのままでは飲めない）・null */
-export function frontAction(terrain, x, y, facing) {
-  const { tx, ty } = gatherTarget(x, y, facing);
-  const type = terrain.tileAt(tx, ty);
-  if (isGatherable(type)) return { kind: 'gather', tx, ty };
-  if (terrain.isFreshWater(tx, ty)) return { kind: 'drink', tx, ty };
-  if (isWaterTile(type)) return { kind: 'salt', tx, ty };
-  return null;
-}
-
 /**
  * 採集を1回試す
  * @param {object} ctx
@@ -48,7 +43,7 @@ export function frontAction(terrain, x, y, facing) {
  * @param {{slots: Array}} ctx.inv 持ち物（成功すると増える）
  * @returns {{ok: false, reason: 'nothing'|'full'} | {ok: true, item, n, tx, ty, depleted, newType?, rule}}
  */
-export function tryGather({ terrain, remaining, inv, x, y, facing }) {
+export function tryGather({ terrain, remaining, inv, x, y, facing, rng = Math.random }) {
   const { tx, ty } = gatherTarget(x, y, facing);
   const type = terrain.tileAt(tx, ty);
   const rule = GATHERABLE[type];
@@ -56,15 +51,27 @@ export function tryGather({ terrain, remaining, inv, x, y, facing }) {
   if (spaceFor(inv, rule.item) < 1) return { ok: false, reason: 'full' };
 
   addItem(inv, rule.item, 1);
+  // おまけ（草むらの種など）
+  const extras = [];
+  if (rule.extra && rng() < rule.extra.chance) {
+    let r = rng();
+    for (const [id, w] of rule.extra.pick) {
+      if (r < w || id === rule.extra.pick[rule.extra.pick.length - 1][0]) {
+        if (addItem(inv, id, 1) > 0) extras.push(id);
+        break;
+      }
+      r -= w;
+    }
+  }
   const key = tx + ',' + ty;
   const left = (remaining.has(key) ? remaining.get(key) : rule.yields) - 1;
   if (left > 0) {
     remaining.set(key, left);
-    return { ok: true, item: rule.item, n: 1, tx, ty, depleted: false, rule };
+    return { ok: true, item: rule.item, n: 1, extras, tx, ty, depleted: false, rule };
   }
   remaining.delete(key);
   terrain.setTile(tx, ty, rule.after);
-  return { ok: true, item: rule.item, n: 1, tx, ty, depleted: true, newType: rule.after, rule, oldType: type };
+  return { ok: true, item: rule.item, n: 1, extras, tx, ty, depleted: true, newType: rule.after, rule, oldType: type };
 }
 
 /** 取り尽くした資源を、時間がたったら元に戻す */

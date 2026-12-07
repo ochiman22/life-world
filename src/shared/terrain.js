@@ -21,16 +21,18 @@ export const T = {
   BUSH: 11,    // 木の実の茂み（通れない。木の実が取れる）
   PLAZA: 12,   // 公共拠点の石畳（安全地帯）
   BEACON: 13,  // 公共拠点の旗（通れない）
+  TALL_GRASS: 14, // 草むら（通れる。採集すると草と、ときどき種）
+  FARMLAND: 15,   // 耕した土（通れる。種をまける）
 };
 
-export const TILE_NAMES = ['深い海', '海', '砂浜', '草原', '森', '木', '岩場', '山', '川', '浅瀬', '岩', '木の実の茂み', '拠点の広場', '拠点の旗'];
+export const TILE_NAMES = ['深い海', '海', '砂浜', '草原', '森', '木', '岩場', '山', '川', '浅瀬', '岩', '木の実の茂み', '拠点の広場', '拠点の旗', '草むら', '畑'];
 
 /** 水のマスか（海・川・浅瀬）。飲めるかどうかは Terrain.isFreshWater で判定する */
 export function isWaterTile(type) {
   return type === T.DEEP_SEA || type === T.SEA || type === T.RIVER || type === T.FORD;
 }
 
-const SOLID = new Uint8Array(16);
+const SOLID = new Uint8Array(32);
 for (const t of [T.DEEP_SEA, T.SEA, T.TREE, T.MOUNTAIN, T.RIVER, T.BOULDER, T.BUSH, T.BEACON]) SOLID[t] = 1;
 
 export function isSolidTile(type) {
@@ -75,11 +77,13 @@ export function generateTile(tx, ty, seed) {
   // 湿り気が多いところは森
   const m = valueNoise(tx, ty, 28, seed + 101) * 0.7 + valueNoise(tx, ty, 9, seed + 113) * 0.3;
   if (m > 0.57) {
-    return rand01(tx, ty, seed + 127) < 0.42 ? T.TREE : T.FOREST;
+    if (rand01(tx, ty, seed + 127) < 0.42) return T.TREE;
+    return rand01(tx, ty, seed + 157) < 0.04 ? T.TALL_GRASS : T.FOREST;
   }
   // 草原：ところどころに木の実の茂み（森の近くほど多い）
   const bushChance = m > 0.5 ? 0.03 : 0.012;
-  return rand01(tx, ty, seed + 149) < bushChance ? T.BUSH : T.GRASS;
+  if (rand01(tx, ty, seed + 149) < bushChance) return T.BUSH;
+  return rand01(tx, ty, seed + 163) < 0.05 ? T.TALL_GRASS : T.GRASS;
 }
 
 export class Terrain {

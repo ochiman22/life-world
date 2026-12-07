@@ -95,6 +95,8 @@ function start() {
       status: document.getElementById('status'),
       act: document.getElementById('act'),
       place: document.getElementById('place'),
+      clock: document.getElementById('clock'),
+      night: document.getElementById('night'),
       minimap,
       worldMap,
     },

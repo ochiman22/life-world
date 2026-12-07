@@ -67,7 +67,7 @@ export class NetClient {
       this.h.onWelcome(msg);
     } else if (msg.t === 's') {
       this.h.onSnapshot(msg);
-    } else if (msg.t === 'tile' || msg.t === 'inv' || msg.t === 'gain' || msg.t === 'notice') {
+    } else if (msg.t === 'tile' || msg.t === 'crop' || msg.t === 'inv' || msg.t === 'gain' || msg.t === 'notice') {
       this.h.onEvent(msg);
     } else if (msg.t === 'dead') {
       this.h.onDead(msg);

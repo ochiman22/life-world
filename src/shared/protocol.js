@@ -11,19 +11,20 @@
 // サーバー → クライアント
 //   { t: 'token', token }          新しい鍵（初めての端末・鍵が見つからないとき）。端末に保存する
 //   { t: 'kicked' }                別の画面・端末で同じアカウントが接続したので、この接続を切る
-//   { t: 'welcome', id, seed, you: {x, y, f, look}, n, tiles: [[x, y, v]...], inv }   参加の受け付け
+//   { t: 'welcome', id, seed, you: {x, y, f, look}, n, tiles: [[x, y, v]...], crops: [[x, y, 作物, 段階, 水]...], now, inv }   参加の受け付け
 //        tiles = 生成時から変わったマス, inv = 持ち物
 //   { t: 's', you: [x, y, f, m], st: [体力, 空腹, 水分], p: [[id, x, y, f, m, z]...], enter: [{id, look}], leave: [id], n }
 //        定期的な状態（近くのプレイヤーだけ）。f = 向き, m = 歩いているか(0/1), z = 眠っているか(0/1), n = 接続人数
-//   { t: 'tile', x, y, v }         マスが変わった（採集・再生）。全員に送る
+//   { t: 'tile', x, y, v }         マスが変わった（採集・再生・耕す）。全員に送る
+//   { t: 'crop', x, y, c }         作物が変わった（c = [作物, 段階, 水やり済み] か 0=なし）。全員に送る
 //   { t: 'inv', s }                持ち物が変わった（本人だけ）
 //   { t: 'gain', i, n }            アイテムを得た（表示用）
-//   { t: 'notice', c, i? }         お知らせ（c = 'inv_full' 'drank' 'salt_water' 'ate' 'not_hungry'）
+//   { t: 'notice', c, i? }         お知らせ（c = 'inv_full' 'drank' 'salt_water' 'ate' 'not_hungry' 'no_seed' 'no_water' 'planted' 'watered' 'growing'）
 //   { t: 'dead', cause, lived }    死亡した（cause = 死因, lived = 生きた秒数）。持ち物はすべて失われる
 //   { t: 'full' }                  満員
 //   { t: 'bad_version' }           バージョン違い（ページの再読み込みが必要）
 
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 export const MAX_PLAYERS = 100;     // 1サーバーの上限（確定仕様）
 export const TICK_RATE = 20;        // サーバーが位置を計算する回数（回/秒）
 export const SNAPSHOT_RATE = 10;    // 状態を送る回数（回/秒）

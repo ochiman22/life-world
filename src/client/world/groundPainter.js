@@ -24,7 +24,7 @@ const isWater = (t) => t === T.DEEP_SEA || t === T.SEA || t === T.RIVER;
 // 草と森の地面は、1ドットずつ色を混ぜて（ディザ）なめらかな質感にする
 const GRASS_RGB = ['#3b6c1d', '#447a21', '#4e8726', '#59942c', '#65a133'].map(hexToRgb);
 const FOREST_RGB = ['#2c5a1b', '#33641f', '#3a6e23', '#427828'].map(hexToRgb);
-const isGrassLike = (t) => t === T.GRASS || t === T.BUSH;
+const isGrassLike = (t) => t === T.GRASS || t === T.BUSH || t === T.TALL_GRASS;
 const isForestLike = (t) => t === T.FOREST || t === T.TREE;
 const SEA_RGB = ['#2f7cc6', '#2b74bb', '#3384cc'].map(hexToRgb);
 const BARE = new Set([T.SAND, T.ROCKY, T.BOULDER, T.PLAZA, T.BEACON]);
@@ -38,7 +38,7 @@ function donorFor(here, there) {
 }
 
 /** 1チャンク分の地形を描いた canvas を返す */
-export function paintChunk(chunkX, chunkY, terrain) {
+export function paintChunk(chunkX, chunkY, terrain, cropAt = () => null) {
   const canvas = document.createElement('canvas');
   canvas.width = CHUNK_PX;
   canvas.height = CHUNK_PX;
@@ -58,7 +58,7 @@ export function paintChunk(chunkX, chunkY, terrain) {
       const py = ly * TILE_SIZE;
       const p = (x, y, w, h, color) => { ctx.fillStyle = color; ctx.fillRect(px + x, py + y, w, h); };
       const r = (salt) => rand01(tx, ty, terrain.seed + salt);
-      paintTile(p, r, data[ly * CHUNK_TILES + lx], tx, ty, terrain);
+      paintTile(p, r, data[ly * CHUNK_TILES + lx], tx, ty, terrain, cropAt);
     }
   }
 
@@ -145,7 +145,7 @@ function hexToRgb(hex) {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-function paintTile(p, r, type, tx, ty, terrain) {
+function paintTile(p, r, type, tx, ty, terrain, cropAt) {
   const seed = terrain.seed;
   const ox = Math.floor(r(1) * 10) + 2;
   const oy = Math.floor(r(2) * 10) + 2;
@@ -177,8 +177,27 @@ function paintTile(p, r, type, tx, ty, terrain) {
       break;
 
     case T.GRASS:
+    case T.TALL_GRASS:
       paintGrass(p, r, tx, ty, seed, ox, oy);
       break;
+
+    case T.FARMLAND: {
+      // 耕した土：うね（横の筋）。水をやった作物の土は濡れて濃くなる
+      const crop = cropAt(tx, ty);
+      const wet = !!(crop && crop.w);
+      const base = wet ? '#4f3420' : '#7a5434';
+      const ridge = wet ? '#634329' : '#946843';
+      const furrow = wet ? '#3c2717' : '#5f402a';
+      p(0, 0, 16, 16, base);
+      for (const y of [1, 6, 11]) {
+        p(1, y, 14, 2, ridge);
+        p(1, y + 2, 14, 1, furrow);
+        p(2 + (tx % 3), y, 2, 1, wet ? '#76523a' : '#a87b52');
+      }
+      p(0, 0, 16, 1, furrow);
+      p(0, 15, 16, 1, furrow);
+      break;
+    }
 
     case T.FOREST:
       paintForestFloor(p, r, ox, oy);

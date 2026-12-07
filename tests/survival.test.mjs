@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import WebSocket from 'ws';
 import { createStats, tickSurvival, useItem, drink, SURVIVAL, STAT_MAX } from '../src/shared/survival.js';
 import { createInventory, addItem, countItem } from '../src/shared/inventory.js';
-import { frontAction } from '../src/shared/gather.js';
+import { frontAction } from '../src/shared/actions.js';
 import { Terrain, T } from '../src/shared/terrain.js';
 import { World } from '../server/World.js';
 import { createServer } from '../server/index.js';
@@ -69,8 +69,9 @@ test('水を飲むと水分が増える。水辺の前なら「飲む」にな�
   assert.equal(s.water, 10 + SURVIVAL.drinkAmount);
   const t = new Terrain(1);
   t.tileAt = (x, y) => (x === 11 && y === 10 ? T.RIVER : T.GRASS);
-  assert.equal(frontAction(t, 10 * TILE_SIZE + 8, 10 * TILE_SIZE + 8, 'right').kind, 'drink');
-  assert.equal(frontAction(t, 10 * TILE_SIZE + 8, 10 * TILE_SIZE + 8, 'left'), null);
+  const at = { terrain: t, stats: s, x: 10 * TILE_SIZE + 8, y: 10 * TILE_SIZE + 8 };
+  assert.equal(frontAction({ ...at, facing: 'right' }).kind, 'drink');
+  assert.equal(frontAction({ ...at, facing: 'left' }).kind, 'till'); // 草地の前は「耕す」
 });
 
 test('人生の始まりにパンを3つ持っている', () => {
@@ -120,7 +121,7 @@ test('サーバー：死亡を知らせ、新しい人生では持ち物が初�
 
 // ---- 海水と真水 ----
 import { Terrain as WaterTerrain, T as WT } from '../src/shared/terrain.js';
-import { frontAction as frontOf } from '../src/shared/gather.js';
+import { frontAction as frontOf } from '../src/shared/actions.js';
 import { World as WaterWorld } from '../server/World.js';
 
 /** 外の海・湖・川のマスを1つずつ探す */
@@ -159,7 +160,7 @@ test('サーバー：海の前で「飲む」と飲めない理由が届き、�
   }
   Object.assign(p, { x: spot[0] * 16 + 8, y: spot[1] * 16 + 8, facing: 'right' });
   p.stats.water = 30;
-  assert.equal(frontOf(t, p.x, p.y, 'right').kind, 'salt');
+  assert.equal(frontOf({ terrain: t, stats: p.stats, x: p.x, y: p.y, facing: 'right' }).kind, 'salt');
   const out = world.act(p.id, 100000);
   assert.deepEqual(out.self, [{ t: 'notice', c: 'salt_water' }]);
   assert.equal(p.stats.water, 30);
