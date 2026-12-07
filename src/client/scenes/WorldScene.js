@@ -213,6 +213,10 @@ export class WorldScene extends Phaser.Scene {
       this.onEvent({ t: 'notice', c: 'drank' });
       return;
     }
+    if (front && front.kind === 'salt') {
+      this.onEvent({ t: 'notice', c: 'salt_water' });
+      return;
+    }
     const r = tryGather({
       terrain: this.terrain, remaining: this.localRemaining, inv: this.inv,
       x: this.state.x, y: this.state.y, facing: this.state.facing,
@@ -251,8 +255,8 @@ export class WorldScene extends Phaser.Scene {
     const front = frontAction(this.terrain, this.state.x, this.state.y, this.state.facing);
     this.cursor.setVisible(!!front);
     if (front) this.cursor.setPosition(front.tx * TILE_SIZE, front.ty * TILE_SIZE);
-    // ボタンの文字：水の前なら「飲む」
-    const label = front && front.kind === 'drink' ? '飲む' : '採集';
+    // ボタンの文字：水の前なら「飲む」（海水の前でも表示し、押すと飲めない理由を出す）
+    const label = front && (front.kind === 'drink' || front.kind === 'salt') ? '飲む' : '採集';
     if (this.ui.act && this.ui.act.textContent !== label) this.ui.act.textContent = label;
     this.cursorFlash = Math.max(0, this.cursorFlash - dt);
     this.cursor.setAlpha(this.cursorFlash > 0 ? 0.4 : 1);

@@ -89,6 +89,10 @@ export class World {
       out.self.push({ t: 'notice', c: 'drank' });
       return out;
     }
+    if (front && front.kind === 'salt') {
+      out.self.push({ t: 'notice', c: 'salt_water' });
+      return out;
+    }
     const r = tryGather({ terrain: this.terrain, remaining: this.remaining, inv: p.inv, x: p.x, y: p.y, facing: p.facing });
     if (!r.ok) {
       if (r.reason === 'full') out.self.push({ t: 'notice', c: 'inv_full' });

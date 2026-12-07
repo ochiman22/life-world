@@ -30,12 +30,13 @@ export function isGatherable(type) {
   return Object.prototype.hasOwnProperty.call(GATHERABLE, type);
 }
 
-/** 目の前のマスで何ができるか：'gather'（採集）・'drink'（水を飲む）・null */
+/** 目の前のマスで何ができるか：'gather'（採集）・'drink'（真水を飲む）・'salt'（海水：そのままでは飲めない）・null */
 export function frontAction(terrain, x, y, facing) {
   const { tx, ty } = gatherTarget(x, y, facing);
   const type = terrain.tileAt(tx, ty);
   if (isGatherable(type)) return { kind: 'gather', tx, ty };
-  if (isWaterTile(type)) return { kind: 'drink', tx, ty };
+  if (terrain.isFreshWater(tx, ty)) return { kind: 'drink', tx, ty };
+  if (isWaterTile(type)) return { kind: 'salt', tx, ty };
   return null;
 }
 

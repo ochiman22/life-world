@@ -22,7 +22,7 @@ export const T = {
 
 export const TILE_NAMES = ['深い海', '海', '砂浜', '草原', '森', '木', '岩場', '山', '川', '浅瀬', '岩', '木の実の茂み'];
 
-/** 飲める水か（仮：今は海も含めてすべて飲める） */
+/** 水のマスか（海・川・浅瀬）。飲めるかどうかは Terrain.isFreshWater で判定する */
 export function isWaterTile(type) {
   return type === T.DEEP_SEA || type === T.SEA || type === T.RIVER || type === T.FORD;
 }
@@ -84,6 +84,47 @@ export class Terrain {
     this.seed = seed;
     this.chunks = new Map(); // "cx,cy" -> Uint8Array(32*32)
     this.overrides = new Map(); // "tx,ty" -> 種類（採集や建築で、生成時から変わったマス）
+  }
+
+  /**
+   * 飲める真水か：川・浅瀬・湖（外の海とつながっていない水）は真水。外の海は塩水。
+   * 海水は、将来のクラフト（焚き火と容器で煮沸）で飲み水にできるようにする予定。
+   */
+  isFreshWater(tx, ty) {
+    const type = this.tileAt(tx, ty);
+    if (type === T.RIVER || type === T.FORD) return true;
+    if (type !== T.SEA && type !== T.DEEP_SEA) return false;
+    if (tx < 0 || ty < 0 || tx >= WORLD_TILES || ty >= WORLD_TILES) return false;
+    return this.waterBodyKind(tx, ty) === 1;
+  }
+
+  /** 水のかたまりの種類：1 = 湖（真水）、2 = 外の海（塩水）。調べた結果は覚えておく */
+  waterBodyKind(tx, ty) {
+    if (!this.bodyKind) this.bodyKind = new Uint8Array(WORLD_TILES * WORLD_TILES);
+    const start = ty * WORLD_TILES + tx;
+    if (this.bodyKind[start]) return this.bodyKind[start];
+    const isSea = (x, y) => {
+      const t = this.tileAt(x, y);
+      return t === T.SEA || t === T.DEEP_SEA;
+    };
+    const seen = [start];
+    const visited = new Set([start]);
+    let touchesEdge = false;
+    for (let i = 0; i < seen.length; i++) {
+      const x = seen[i] % WORLD_TILES;
+      const y = (seen[i] - x) / WORLD_TILES;
+      if (x === 0 || y === 0 || x === WORLD_TILES - 1 || y === WORLD_TILES - 1) touchesEdge = true;
+      for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
+        if (nx < 0 || ny < 0 || nx >= WORLD_TILES || ny >= WORLD_TILES) continue;
+        const k = ny * WORLD_TILES + nx;
+        if (visited.has(k) || !isSea(nx, ny)) continue;
+        visited.add(k);
+        seen.push(k);
+      }
+    }
+    const kind = touchesEdge ? 2 : 1;
+    for (const k of seen) this.bodyKind[k] = kind;
+    return kind;
   }
 
   /** マスの種類を変える（採集・再生・将来の建築） */

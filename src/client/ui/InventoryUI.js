@@ -6,6 +6,7 @@ import { itemIconUrl } from './itemIcons.js';
 const NOTICE_TEXT = {
   inv_full: '持ち物がいっぱいです',
   drank: '水を飲んだ',
+  salt_water: '海の水はそのままでは飲めない（煮沸が必要）',
   not_hungry: 'お腹はいっぱいです',
 };
 

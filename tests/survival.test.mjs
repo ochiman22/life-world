@@ -117,3 +117,50 @@ test('サーバー：死亡を知らせ、新しい人生では持ち物が初�
     await srv.close();
   }
 });
+
+// ---- 海水と真水 ----
+import { Terrain as WaterTerrain, T as WT } from '../src/shared/terrain.js';
+import { frontAction as frontOf } from '../src/shared/gather.js';
+import { World as WaterWorld } from '../server/World.js';
+
+/** 外の海・湖・川のマスを1つずつ探す */
+function findWaters(t) {
+  let lake = null, river = null;
+  for (let y = 1; y < 255; y++) {
+    for (let x = 1; x < 255; x++) {
+      const v = t.tileAt(x, y);
+      if (!river && v === WT.RIVER) river = [x, y];
+      if (!lake && (v === WT.SEA || v === WT.DEEP_SEA) && t.waterBodyKind(x, y) === 1) lake = [x, y];
+    }
+  }
+  return { ocean: [0, 0], lake, river };
+}
+
+test('外の海は塩水、湖と川は真水', () => {
+  const t = new WaterTerrain(1);
+  const w = findWaters(t);
+  assert.ok(w.lake, '湖が見つからない');
+  assert.equal(t.isFreshWater(...w.ocean), false);
+  assert.equal(t.isFreshWater(...w.lake), true);
+  assert.equal(t.isFreshWater(...w.river), true);
+  assert.equal(t.isFreshWater(-5, -5), false); // ワールドの外でも壊れない
+});
+
+test('サーバー：海の前で「飲む」と飲めない理由が届き、水分は増えない', () => {
+  const world = new WaterWorld({ seed: 1 });
+  const p = world.join();
+  const t = world.terrain;
+  // 外の海に面した、歩ける砂浜を探す
+  let spot = null;
+  for (let y = 1; y < 255 && !spot; y++) {
+    for (let x = 1; x < 255 && !spot; x++) {
+      if (t.tileAt(x + 1, y) === WT.SEA && !t.isFreshWater(x + 1, y) && !t.footBlocked(x * 16 + 8, y * 16 + 8)) spot = [x, y];
+    }
+  }
+  Object.assign(p, { x: spot[0] * 16 + 8, y: spot[1] * 16 + 8, facing: 'right' });
+  p.stats.water = 30;
+  assert.equal(frontOf(t, p.x, p.y, 'right').kind, 'salt');
+  const out = world.act(p.id, 100000);
+  assert.deepEqual(out.self, [{ t: 'notice', c: 'salt_water' }]);
+  assert.equal(p.stats.water, 30);
+});
