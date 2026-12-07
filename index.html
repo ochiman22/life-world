@@ -8,11 +8,24 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#14210f">
 <title>LIFE WORLD</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DotGothic16&display=swap" rel="stylesheet">
 <style>
-  :root { --ink: #f3efe2; --panel: rgba(16, 22, 12, 0.72); --accent: #e9c46a; }
+  /*
+    画面のデザイン：木の枠で囲んだピクセル風のUI
+    左上＝ゲージ、右上＝ミニマップとボタン、下＝ホットバー、右下＝採集ボタン
+  */
+  :root {
+    --ink: #fbf3df; --dim: #d9ccb0; --accent: #f0c75e;
+    --wood: #7a4c27; --wood-light: #a8703a; --wood-dark: #2a170c; --inside: #2b1d12;
+    --pad-t: env(safe-area-inset-top); --pad-b: env(safe-area-inset-bottom);
+    --pad-l: env(safe-area-inset-left); --pad-r: env(safe-area-inset-right);
+    --font: "DotGothic16", "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif;
+  }
   html, body {
     margin: 0; height: 100%; overflow: hidden; background: #14210f; color: var(--ink);
-    font: 14px/1.4 "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif;
+    font: 14px/1.4 var(--font);
     touch-action: none; overscroll-behavior: none;
     -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
     -webkit-tap-highlight-color: transparent;
@@ -20,6 +33,16 @@
   #game, #touch { position: fixed; inset: 0; }
   #game canvas { display: block; image-rendering: pixelated; }
   #touch { z-index: 2; touch-action: none; }
+  button { font-family: var(--font); }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+  /* 木の枠（共通） */
+  .frame {
+    background: var(--inside);
+    border: 3px solid var(--wood);
+    border-radius: 5px;
+    box-shadow: 0 0 0 2px var(--wood-dark), inset 0 0 0 2px #3d2817, inset 0 2px 0 3px rgba(168, 112, 58, .35), 0 4px 0 2px rgba(0, 0, 0, .3);
+  }
 
   /* タッチスティック */
   #stick {
@@ -29,162 +52,204 @@
   #stick.on { opacity: 1; }
   #stick::before {
     content: ""; position: absolute; left: -48px; top: -48px; width: 96px; height: 96px;
-    border-radius: 50%; border: 2px solid rgba(243, 239, 226, .55); background: rgba(16, 22, 12, .25);
+    border-radius: 50%; border: 2px solid rgba(251, 243, 223, .55); background: rgba(16, 22, 12, .25);
   }
   #knob {
     position: absolute; left: -20px; top: -20px; width: 40px; height: 40px; border-radius: 50%;
-    background: rgba(243, 239, 226, .85); box-shadow: 0 2px 6px rgba(0, 0, 0, .4);
+    background: rgba(251, 243, 223, .85); box-shadow: 0 2px 6px rgba(0, 0, 0, .4);
   }
   #stick > div { position: absolute; left: 0; top: 0; }
 
-  /* 画面上の表示 */
-  .hud {
+  /* 左上：体力・空腹・水分 */
+  #gauges {
     position: fixed; z-index: 4; pointer-events: none;
-    top: calc(env(safe-area-inset-top) + 10px); left: calc(env(safe-area-inset-left) + 10px);
-    display: flex; gap: 8px; align-items: center;
+    top: calc(var(--pad-t) + 10px); left: calc(var(--pad-l) + 10px);
+    display: grid; gap: 5px; padding: 7px 9px 7px 7px;
   }
-  .tag { background: var(--panel); padding: 5px 10px; border-radius: 6px; white-space: nowrap; }
-  .logo { font-weight: 800; letter-spacing: .08em; color: var(--accent); }
-  #coords { font-variant-numeric: tabular-nums; }
-  #status::before { content: "●"; margin-right: 5px; color: #9a9a8a; }
+  .gauge { display: flex; align-items: center; gap: 6px; }
+  .gauge .ico {
+    width: 22px; height: 22px; flex: none; display: grid; place-items: center;
+    background: #4a2d17; border: 2px solid var(--wood-light); border-radius: 4px; transform: rotate(45deg);
+  }
+  .gauge .ico svg { width: 13px; height: 13px; transform: rotate(-45deg); }
+  .meter {
+    position: relative; width: clamp(96px, 30vw, 150px); height: 16px; overflow: hidden;
+    background: #1a110a; border: 2px solid #120a05; border-radius: 3px;
+  }
+  .meter i {
+    display: block; height: 100%; width: var(--v, 100%); transition: width .3s;
+    background: linear-gradient(var(--c-hi) 0 35%, var(--c) 35% 100%);
+  }
+  .meter b {
+    position: absolute; inset: 0; display: grid; place-items: center; font-weight: 400; font-size: 12px;
+    color: #fff; text-shadow: 1px 1px 0 #000, -1px 1px 0 #000, 1px -1px 0 #000, -1px -1px 0 #000;
+  }
+  .gauge.low .meter i { animation: blink 1s steps(2) infinite; }
+  @keyframes blink { 50% { opacity: .35; } }
+  #barHp { --c: #d83a34; --c-hi: #f0675f; }
+  #barFood { --c: #db8b2e; --c-hi: #f2b45e; }
+  #barWater { --c: #2f8fd8; --c-hi: #6bbdf2; }
+
+  /* 安全地帯・最寄りの拠点 */
+  #place {
+    position: fixed; z-index: 4; pointer-events: none;
+    top: calc(var(--pad-t) + 108px); left: calc(var(--pad-l) + 10px); max-width: calc(100vw - 190px);
+    background: rgba(26, 17, 10, .82); border: 2px solid var(--wood); border-radius: 4px;
+    padding: 3px 8px; font-size: 12px;
+  }
+  #place[hidden] { display: none; }
+  #place[data-safe="1"] { background: rgba(32, 86, 46, .9); border-color: #7bd88f; }
+
+  /* 右上：ミニマップとボタン */
+  #mapbox {
+    position: fixed; z-index: 4;
+    top: calc(var(--pad-t) + 10px); right: calc(var(--pad-r) + 10px);
+    display: grid; gap: 6px; justify-items: end;
+  }
+  #minimapFrame { padding: 3px; line-height: 0; }
+  #minimap { width: clamp(104px, 30vw, 168px); aspect-ratio: 1; image-rendering: pixelated; display: block; }
+  #netline {
+    font-size: 11px; display: flex; gap: 8px; align-items: center; justify-content: flex-end;
+    background: rgba(26, 17, 10, .8); padding: 2px 7px; border-radius: 4px; pointer-events: none;
+  }
+  #status::before { content: "●"; margin-right: 4px; color: #9a9a8a; }
   #status[data-state="online"]::before { color: #7bd88f; }
   #status[data-state="connecting"]::before, #status[data-state="reconnecting"]::before { color: var(--accent); }
-  #status[data-state="full"]::before, #status[data-state="bad_version"]::before { color: #ef6f5e; }
-  @media (max-width: 420px) { .hud { flex-wrap: wrap; } }
+  #status[data-state="full"]::before, #status[data-state="bad_version"]::before, #status[data-state="kicked"]::before { color: #ef6f5e; }
+  #coords { color: var(--dim); font-variant-numeric: tabular-nums; }
+  .icons { display: flex; gap: 8px; }
+  .ibtn {
+    position: relative; width: 44px; height: 44px; padding: 0; display: grid; place-items: center;
+    color: var(--ink); cursor: pointer; touch-action: none;
+  }
+  .ibtn svg { width: 26px; height: 26px; }
+  .ibtn:active { transform: translateY(1px); }
+  #bagBtn[data-count]:not([data-count=""])::after {
+    content: attr(data-count); position: absolute; top: -9px; right: -9px; min-width: 18px; height: 18px;
+    padding: 0 4px; border-radius: 9px; background: var(--accent); color: #2a2412; border: 2px solid var(--wood-dark);
+    font-size: 11px; line-height: 18px; text-align: center;
+  }
+
+  /* 下：ホットバー */
+  #hotbar {
+    position: fixed; z-index: 4; left: 50%; transform: translateX(-50%);
+    bottom: calc(var(--pad-b) + 10px); display: flex; gap: 4px; padding: 5px;
+  }
+  .hot {
+    position: relative; width: clamp(34px, 10vw, 50px); aspect-ratio: 1; display: grid; place-items: center;
+    background: #3a2616; border: 2px solid #5c3a1e; border-radius: 4px; box-shadow: inset 0 2px 0 rgba(0, 0, 0, .35);
+  }
+  .hot:nth-child(4n) { margin-right: 4px; }
+  .hot:last-child { margin-right: 0; }
+  .hot img { width: 72%; height: 72%; image-rendering: pixelated; pointer-events: none; }
+  .hot .n {
+    position: absolute; right: 2px; bottom: 0; font-size: 12px;
+    text-shadow: 1px 1px 0 #000, -1px 1px 0 #000, 1px -1px 0 #000, -1px -1px 0 #000;
+  }
+  .hot.usable { border-color: #b88a3a; }
+
+  /* 右下：採集ボタン */
+  #act {
+    position: fixed; z-index: 4; width: 74px; height: 74px; border-radius: 50%;
+    right: calc(var(--pad-r) + 18px); bottom: calc(var(--pad-b) + 18px);
+    color: var(--ink); font-size: 17px; touch-action: none;
+    background: radial-gradient(circle at 50% 35%, #5a3a20, #2b1d12 70%);
+  }
+  #act.pressed { transform: scale(.92); filter: brightness(1.3); }
+  /* 縦長の画面では、ホットバーの上に置く */
+  @media (max-aspect-ratio: 1/1) {
+    #act { bottom: calc(var(--pad-b) + 82px); }
+    #toasts { bottom: calc(var(--pad-b) + 196px) !important; }
+  }
+
+  /* 操作説明・お知らせ・エラー */
   #help {
     position: fixed; z-index: 4; pointer-events: none;
-    left: calc(env(safe-area-inset-left) + 12px); right: calc(env(safe-area-inset-right) + 124px);
-    bottom: calc(env(safe-area-inset-bottom) + 30px); max-width: 360px; width: fit-content;
-    background: var(--panel); padding: 8px 14px; border-radius: 8px; transition: opacity 1s;
+    left: calc(var(--pad-l) + 12px); bottom: calc(var(--pad-b) + 84px); max-width: min(62vw, 340px);
+    padding: 8px 12px; font-size: 13px; transition: opacity 1s;
   }
   #help.fade { opacity: 0; }
+  #toasts {
+    position: fixed; z-index: 5; pointer-events: none; left: 50%; transform: translateX(-50%);
+    bottom: calc(var(--pad-b) + 150px); display: flex; flex-direction: column; align-items: center; gap: 4px;
+  }
+  .toast {
+    display: flex; align-items: center; gap: 6px; padding: 4px 12px 4px 6px; white-space: nowrap;
+    background: rgba(43, 29, 18, .92); border: 2px solid var(--wood); border-radius: 6px;
+    transition: opacity .5s, transform .5s;
+  }
+  .toast img { width: 20px; height: 20px; image-rendering: pixelated; }
+  .toast.warn { background: rgba(110, 36, 28, .92); border-color: #c0544a; padding-left: 12px; }
+  .toast.out { opacity: 0; transform: translateY(-6px); }
   #error {
-    position: fixed; z-index: 5; inset: auto 16px 40% 16px; padding: 16px;
+    position: fixed; z-index: 20; inset: auto 16px 40% 16px; padding: 16px;
     background: #5a1f1a; border-radius: 8px; text-align: center;
   }
-  /* 体力・空腹・水分のゲージ */
-  .bars {
-    position: fixed; z-index: 4; pointer-events: none;
-    top: calc(env(safe-area-inset-top) + 48px); left: calc(env(safe-area-inset-left) + 10px);
-    display: grid; gap: 4px; background: var(--panel); padding: 6px 8px; border-radius: 8px;
+
+  /* 窓（持ち物・メニュー・地図） */
+  .window {
+    position: fixed; z-index: 7; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    width: min(92vw, 380px); max-height: 86vh; overflow-y: auto; padding: 14px;
   }
-  .bar { display: flex; align-items: center; gap: 6px; }
-  .bar svg { width: 14px; height: 14px; flex: none; }
-  .meter { width: 92px; height: 8px; border-radius: 4px; background: rgba(255, 255, 255, .14); overflow: hidden; }
-  .meter i { display: block; height: 100%; width: var(--v, 100%); background: var(--c); transition: width .3s; }
-  .bar.low .meter i { animation: blink 1s steps(2) infinite; }
-  @keyframes blink { 50% { opacity: .35; } }
-  #barHp { --c: #e5534b; } #barFood { --c: #e9a24a; } #barWater { --c: #4fa3e3; }
+  .window[hidden] { display: none; }
+  .window header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  .window h2 { margin: 0; font-size: 18px; font-weight: 400; color: var(--accent); }
+  .close {
+    width: 44px; height: 44px; border: 2px solid #5c3a1e; border-radius: 6px;
+    background: #3a2616; color: var(--ink); font-size: 20px;
+  }
+  #bagGrid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+  .slot {
+    position: relative; aspect-ratio: 1; border-radius: 4px; background: #3a2616;
+    border: 2px solid #5c3a1e; display: grid; place-items: center;
+  }
+  .slot img { width: 70%; height: 70%; image-rendering: pixelated; }
+  .slot.usable { border-color: #b88a3a; }
+  .slot.usable::after { content: "食べる"; position: absolute; left: 3px; top: 1px; font-size: 10px; color: var(--accent); }
+  .slot .n { position: absolute; right: 3px; bottom: 0; font-size: 12px; text-shadow: 1px 1px 0 #000, -1px -1px 0 #000; }
+  .bagnote { margin: 8px 0 0; font-size: 12px; color: var(--dim); }
+
+  #worldMap { width: min(94vw, 94vh, 560px); }
+  #worldMapCanvas { width: 100%; aspect-ratio: 1; image-rendering: pixelated; display: block; border: 2px solid #120a05; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; font-size: 12px; color: var(--dim); }
+  .legend i { display: inline-block; width: 10px; height: 10px; margin-right: 5px; border: 2px solid #141414; vertical-align: -1px; }
+
+  #menu { -webkit-user-select: text; user-select: text; touch-action: pan-y; }
+  #menu h3 { margin: 16px 0 6px; font-size: 14px; font-weight: 400; color: var(--accent); }
+  #menu p { margin: 4px 0; font-size: 13px; color: var(--dim); }
+  #menu strong { color: var(--ink); font-weight: 400; text-decoration: underline; }
+  #tokenCode {
+    display: block; margin: 8px 0; padding: 10px; border-radius: 4px; background: rgba(0, 0, 0, .4);
+    font: 13px/1.4 ui-monospace, Menlo, monospace; overflow-wrap: anywhere; -webkit-user-select: all; user-select: all;
+  }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .mbtn {
+    min-height: 44px; padding: 0 14px; border: 2px solid #5c3a1e; border-radius: 6px; font-size: 14px;
+    background: #3a2616; color: var(--ink);
+  }
+  .mbtn.primary { background: var(--accent); border-color: #8a6420; color: #2a2412; }
+  #tokenInput {
+    width: 100%; box-sizing: border-box; min-height: 44px; margin: 6px 0 8px; padding: 0 10px;
+    border-radius: 6px; border: 2px solid #5c3a1e; background: rgba(0, 0, 0, .35);
+    color: var(--ink); font: 16px ui-monospace, Menlo, monospace; -webkit-user-select: text; user-select: text;
+  }
+  #menuMsg { min-height: 1.4em; color: var(--accent) !important; }
+
   /* 死亡画面 */
   #death {
     position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 24px;
     background: rgba(8, 8, 10, .82); text-align: center;
   }
   #death[hidden] { display: none; }
-  #death h2 { margin: 0 0 14px; font-size: 26px; letter-spacing: .06em; }
-  #death p { margin: 4px 0; color: #d8d2c2; }
+  #death > div { padding: 22px 26px; }
+  #death h2 { margin: 0 0 14px; font-size: 26px; font-weight: 400; letter-spacing: .06em; }
+  #death p { margin: 4px 0; color: var(--dim); }
   #death .lost { margin-top: 12px; font-size: 13px; color: #a8a294; }
   #respawn {
-    margin-top: 22px; min-height: 48px; padding: 0 22px; border: 0; border-radius: 10px;
-    background: var(--accent); color: #2a2412; font: inherit; font-weight: 700; font-size: 16px;
+    margin-top: 22px; min-height: 48px; padding: 0 22px; border: 2px solid #8a6420; border-radius: 6px;
+    background: var(--accent); color: #2a2412; font-size: 16px;
   }
   #respawn:disabled { opacity: .5; }
-  /* 採集ボタン・持ち物ボタン */
-  .btn {
-    position: fixed; z-index: 4; touch-action: none; border: 0; color: var(--ink); font: inherit;
-    background: var(--panel); border-radius: 50%; display: grid; place-items: center;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, .35); -webkit-user-select: none; user-select: none;
-  }
-  #act {
-    width: 76px; height: 76px; font-size: 15px; font-weight: 700;
-    right: calc(env(safe-area-inset-right) + 22px); bottom: calc(env(safe-area-inset-bottom) + 30px);
-    border: 2px solid rgba(233, 196, 106, .7);
-  }
-  #act.pressed { transform: scale(.92); background: rgba(233, 196, 106, .45); }
-  #bagBtn {
-    width: 52px; height: 52px; border-radius: 12px;
-    right: calc(env(safe-area-inset-right) + 34px); bottom: calc(env(safe-area-inset-bottom) + 122px);
-  }
-  #bagBtn svg { width: 28px; height: 28px; }
-  #bagBtn[data-count]:not([data-count=""])::after {
-    content: attr(data-count); position: absolute; top: -6px; right: -6px; min-width: 20px; height: 20px;
-    padding: 0 5px; border-radius: 10px; background: var(--accent); color: #2a2412;
-    font-size: 12px; font-weight: 700; line-height: 20px; text-align: center;
-  }
-  /* 持ち物画面 */
-  #bag {
-    position: fixed; z-index: 6; left: 50%; top: 50%; transform: translate(-50%, -50%);
-    width: min(92vw, 360px); padding: 14px; border-radius: 12px;
-    background: rgba(24, 30, 18, .94); box-shadow: 0 8px 30px rgba(0, 0, 0, .5);
-  }
-  #bag[hidden] { display: none; }
-  #bag header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
-  #bag h2 { margin: 0; font-size: 16px; }
-  #bagClose { width: 44px; height: 44px; border: 0; border-radius: 8px; background: rgba(255,255,255,.08); color: var(--ink); font-size: 20px; }
-  #bagGrid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
-  .slot {
-    position: relative; aspect-ratio: 1; border-radius: 6px; background: rgba(255, 255, 255, .07);
-    border: 1px solid rgba(255, 255, 255, .1); display: grid; place-items: center;
-  }
-  .slot img { width: 70%; height: 70%; image-rendering: pixelated; }
-  .slot.usable { border-color: rgba(233, 196, 106, .55); }
-  .slot.usable::after { content: "食べる"; position: absolute; left: 3px; top: 2px; font-size: 10px; color: var(--accent); }
-  .slot .n { position: absolute; right: 4px; bottom: 2px; font-size: 12px; font-weight: 700; text-shadow: 0 1px 2px #000; }
-  /* 安全地帯・最寄りの拠点 */
-  #place {
-    position: fixed; z-index: 4; pointer-events: none;
-    top: calc(env(safe-area-inset-top) + 120px); left: calc(env(safe-area-inset-left) + 10px);
-    right: calc(env(safe-area-inset-right) + 10px); width: fit-content;
-    background: var(--panel); padding: 4px 10px; border-radius: 6px; font-size: 13px;
-  }
-  #place[hidden] { display: none; }
-  #place[data-safe="1"] { background: rgba(38, 92, 52, .85); }
-  /* メニュー（引き継ぎコード） */
-  #menuBtn {
-    width: 52px; height: 52px; border-radius: 12px; font-size: 13px; font-weight: 700;
-    right: calc(env(safe-area-inset-right) + 34px); bottom: calc(env(safe-area-inset-bottom) + 186px);
-  }
-  #menu {
-    position: fixed; z-index: 7; left: 50%; top: 50%; transform: translate(-50%, -50%);
-    width: min(92vw, 380px); max-height: 86vh; overflow-y: auto; padding: 16px; border-radius: 12px;
-    background: rgba(24, 30, 18, .96); box-shadow: 0 8px 30px rgba(0, 0, 0, .5);
-    -webkit-user-select: text; user-select: text; touch-action: pan-y;
-  }
-  #menu[hidden] { display: none; }
-  #menu header { display: flex; justify-content: space-between; align-items: center; }
-  #menu h2 { margin: 0; font-size: 17px; }
-  #menu h3 { margin: 16px 0 6px; font-size: 14px; color: var(--accent); }
-  #menu p { margin: 4px 0; font-size: 13px; color: #d8d2c2; }
-  #menuClose { width: 44px; height: 44px; border: 0; border-radius: 8px; background: rgba(255,255,255,.08); color: var(--ink); font-size: 20px; }
-  #tokenCode {
-    display: block; margin: 8px 0; padding: 10px; border-radius: 6px; background: rgba(0, 0, 0, .35);
-    font: 13px/1.4 ui-monospace, Menlo, monospace; overflow-wrap: anywhere; -webkit-user-select: all; user-select: all;
-  }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; }
-  .mbtn {
-    min-height: 44px; padding: 0 14px; border: 0; border-radius: 8px; font: inherit; font-weight: 700;
-    background: rgba(255, 255, 255, .12); color: var(--ink);
-  }
-  .mbtn.primary { background: var(--accent); color: #2a2412; }
-  #tokenInput {
-    width: 100%; box-sizing: border-box; min-height: 44px; margin: 6px 0 8px; padding: 0 10px;
-    border-radius: 8px; border: 1px solid rgba(255, 255, 255, .2); background: rgba(0, 0, 0, .3);
-    color: var(--ink); font: 16px ui-monospace, Menlo, monospace; -webkit-user-select: text; user-select: text;
-  }
-  #menuMsg { min-height: 1.4em; color: var(--accent); }
-  /* お知らせ */
-  #toasts {
-    position: fixed; z-index: 5; pointer-events: none; left: 50%; transform: translateX(-50%);
-    top: calc(env(safe-area-inset-top) + 156px); display: flex; flex-direction: column; align-items: center; gap: 4px;
-  }
-  .toast {
-    display: flex; align-items: center; gap: 6px; background: var(--panel); padding: 4px 12px 4px 6px;
-    border-radius: 14px; transition: opacity .5s, transform .5s; white-space: nowrap;
-  }
-  .toast img { width: 20px; height: 20px; image-rendering: pixelated; }
-  .toast.warn { background: rgba(110, 36, 28, .85); padding-left: 12px; }
-  .toast.out { opacity: 0; transform: translateY(-6px); }
-  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
 <body>
@@ -192,47 +257,81 @@
 <div id="touch"></div>
 <div id="stick"><div><div id="knob"></div></div></div>
 
-<div class="hud">
-  <span class="tag logo">LIFE WORLD</span>
-  <span class="tag" id="coords">X -  Y -</span>
-  <span class="tag" id="status" data-state="offline">オフライン</span>
-</div>
-<div class="bars" aria-label="体力・空腹・水分">
-  <div class="bar" id="barHp" role="meter" aria-label="体力" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
-    <svg viewBox="0 0 8 8" shape-rendering="crispEdges" aria-hidden="true"><path fill="#e5534b" d="M1 1h2v1h2V1h2v1h1v2H7v1H6v1H5v1H3V6H2V5H1V4H0V2h1z"/></svg>
-    <span class="meter"><i></i></span>
+<!-- 左上：体力・空腹・水分 -->
+<div id="gauges" class="frame" aria-label="体力・空腹・水分">
+  <div class="gauge" id="barHp" role="meter" aria-label="体力" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+    <span class="ico"><svg viewBox="0 0 8 8" shape-rendering="crispEdges" aria-hidden="true"><path fill="#e5534b" d="M1 1h2v1h2V1h2v1h1v2H7v1H6v1H5v1H3V6H2V5H1V4H0V2h1z"/><path fill="#f7a19b" d="M1 2h1v1H1z"/></svg></span>
+    <span class="meter"><i></i><b>100/100</b></span>
   </div>
-  <div class="bar" id="barFood" role="meter" aria-label="空腹" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
-    <svg viewBox="0 0 8 8" shape-rendering="crispEdges" aria-hidden="true"><path fill="#e9a24a" d="M2 2h4v1h1v3H1V3h1z"/><path fill="#f3d08f" d="M3 3h1v1H3zm2 0h1v1H5z"/></svg>
-    <span class="meter"><i></i></span>
+  <div class="gauge" id="barFood" role="meter" aria-label="空腹" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+    <span class="ico"><svg viewBox="0 0 8 8" shape-rendering="crispEdges" aria-hidden="true"><path fill="#e9a24a" d="M2 2h4v1h1v3H1V3h1z"/><path fill="#f3d08f" d="M3 3h1v1H3zm2 0h1v1H5z"/></svg></span>
+    <span class="meter"><i></i><b>100/100</b></span>
   </div>
-  <div class="bar" id="barWater" role="meter" aria-label="水分" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
-    <svg viewBox="0 0 8 8" shape-rendering="crispEdges" aria-hidden="true"><path fill="#4fa3e3" d="M3 0h2v2h1v2h1v3H6v1H2V7H1V4h1V2h1z"/><path fill="#bfe1fb" d="M2 4h1v2H2z"/></svg>
-    <span class="meter"><i></i></span>
+  <div class="gauge" id="barWater" role="meter" aria-label="水分" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+    <span class="ico"><svg viewBox="0 0 8 8" shape-rendering="crispEdges" aria-hidden="true"><path fill="#4fa3e3" d="M3 0h2v2h1v2h1v3H6v1H2V7H1V4h1V2h1z"/><path fill="#bfe1fb" d="M2 4h1v2H2z"/></svg></span>
+    <span class="meter"><i></i><b>100/100</b></span>
   </div>
 </div>
-<section id="death" hidden aria-live="assertive">
-  <div>
-    <h2>人生が終わりました</h2>
-    <p id="deathCause"></p>
-    <p id="deathLived"></p>
-    <p class="lost">持ち物はすべて失われました</p>
-    <button id="respawn" type="button">新しい人生を始める</button>
+<div id="place" hidden></div>
+
+<!-- 右上：ミニマップとボタン -->
+<div id="mapbox">
+  <div id="minimapFrame" class="frame"><canvas id="minimap" aria-label="ミニマップ"></canvas></div>
+  <div id="netline"><span id="status" data-state="offline">オフライン</span><span id="coords">X - Y -</span></div>
+  <div class="icons">
+    <button class="ibtn frame" id="mapBtn" type="button" aria-label="地図" aria-expanded="false">
+      <svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
+        <path fill="#d9c08a" d="M1 3h4v1h1V3h4v1h1V3h4v11h-4v-1H10v1H6v-1H5v1H1z"/>
+        <path fill="#b8995e" d="M5 4h1v10H5zm5 0h1v10h-1z"/>
+        <path fill="#5f9e4c" d="M2 5h3v3H2zm7 4h1v3H6V9h1V8h2z"/>
+        <path fill="#3f7ec4" d="M11 5h3v4h-3z"/>
+        <path fill="#c0392b" d="M12 10h2v2h-2z"/>
+      </svg>
+    </button>
+    <button class="ibtn frame" id="bagBtn" type="button" aria-label="持ち物" aria-expanded="false">
+      <svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
+        <rect x="5" y="2" width="6" height="2" fill="#8a5a32"/><rect x="4" y="3" width="1" height="3" fill="#8a5a32"/><rect x="11" y="3" width="1" height="3" fill="#8a5a32"/>
+        <rect x="2" y="5" width="12" height="9" fill="#b07a45"/><rect x="2" y="5" width="12" height="2" fill="#c98f55"/>
+        <rect x="2" y="12" width="12" height="2" fill="#8a5a32"/><rect x="7" y="7" width="2" height="2" fill="#e9c46a"/>
+      </svg>
+    </button>
+    <button class="ibtn frame" id="menuBtn" type="button" aria-label="メニュー" aria-expanded="false">
+      <svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
+        <path fill="#c9c2b4" d="M7 1h2v2h2V2h1v1h1v1h-1v2h2v2h-2v2h1v1h1v1h-1v1h-1v-1h-2v2H7v-2H5v1H4v-1H3v-1h1v-1h1V8H3V6h2V4H4V3h1V2h1v1h1z"/>
+        <path fill="#2b1d12" d="M7 6h2v1h1v2H9v1H7V9H6V7h1z"/>
+      </svg>
+    </button>
+  </div>
+</div>
+
+<!-- 下：ホットバー（持ち物の最初の8枠） -->
+<div id="hotbar" class="frame" aria-label="ホットバー"></div>
+<button class="frame" id="act" type="button" aria-label="採集">採集</button>
+
+<div id="help" class="frame">ドラッグで移動<br>「採集」で素材や木の実を取る・水辺では「飲む」<br>食べ物は下の枠をタップで食べる</div>
+<div id="toasts" aria-live="polite"></div>
+
+<!-- 窓：持ち物 -->
+<section id="bag" class="window frame" hidden aria-label="持ち物">
+  <header><h2>持ち物</h2><button class="close" id="bagClose" type="button" aria-label="閉じる">×</button></header>
+  <div id="bagGrid"></div>
+  <p class="bagnote">上の8枠は、画面下のホットバーにも表示されます</p>
+</section>
+
+<!-- 窓：地図 -->
+<section id="worldMap" class="window frame" hidden aria-label="地図">
+  <header><h2>地図</h2><button class="close" id="worldMapClose" type="button" aria-label="閉じる">×</button></header>
+  <canvas id="worldMapCanvas"></canvas>
+  <div class="legend">
+    <span><i style="background:#fff"></i>自分</span>
+    <span><i style="background:#e9c46a"></i>公共拠点（安全地帯）</span>
+    <span id="worldMapCaption"></span>
   </div>
 </section>
-<div id="help">ドラッグで移動<br>「採集」で素材や木の実を取る<br>水辺では「飲む」<br>かばんの食べ物はタップで食べる</div>
-<button class="btn" id="act" type="button" aria-label="採集">採集</button>
-<button class="btn" id="bagBtn" type="button" aria-label="持ち物" aria-expanded="false">
-  <svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
-    <rect x="5" y="2" width="6" height="2" fill="#8a5a32"/><rect x="4" y="3" width="1" height="3" fill="#8a5a32"/><rect x="11" y="3" width="1" height="3" fill="#8a5a32"/>
-    <rect x="2" y="5" width="12" height="9" fill="#b07a45"/><rect x="2" y="5" width="12" height="2" fill="#c98f55"/>
-    <rect x="2" y="12" width="12" height="2" fill="#8a5a32"/><rect x="7" y="7" width="2" height="2" fill="#e9c46a"/>
-  </svg>
-</button>
-<div id="place" hidden></div>
-<button class="btn" id="menuBtn" type="button" aria-label="メニュー" aria-expanded="false">≡</button>
-<section id="menu" hidden aria-label="メニュー">
-  <header><h2>メニュー</h2><button id="menuClose" type="button" aria-label="閉じる">×</button></header>
+
+<!-- 窓：メニュー -->
+<section id="menu" class="window frame" hidden aria-label="メニュー">
+  <header><h2>メニュー</h2><button class="close" id="menuClose" type="button" aria-label="閉じる">×</button></header>
   <h3>引き継ぎコード</h3>
   <p>別の端末で続きから遊ぶためのコードです。<strong>他の人には絶対に教えないでください</strong>（そのキャラを操作されてしまいます）。</p>
   <code id="tokenCode"></code>
@@ -249,11 +348,17 @@
   <p>iPhoneでは、Safariの共有ボタンから「ホーム画面に追加」して遊ぶと、ログイン情報が消えにくくなります。引き継ぎコードも控えておくと安心です。</p>
   <p>拠点（旗のある石畳の広場）でログアウトすると、キャラは世界から消えて安全です。それ以外の場所では、眠った状態で世界に残ります。</p>
 </section>
-<section id="bag" hidden aria-label="持ち物">
-  <header><h2>持ち物</h2><button id="bagClose" type="button" aria-label="閉じる">×</button></header>
-  <div id="bagGrid"></div>
+
+<!-- 死亡画面 -->
+<section id="death" hidden aria-live="assertive">
+  <div class="frame">
+    <h2>人生が終わりました</h2>
+    <p id="deathCause"></p>
+    <p id="deathLived"></p>
+    <p class="lost">持ち物はすべて失われました</p>
+    <button id="respawn" type="button">新しい人生を始める</button>
+  </div>
 </section>
-<div id="toasts" aria-live="polite"></div>
 <div id="error" hidden></div>
 
 <!-- ゲームエンジン Phaser（バージョンを固定して読み込む） -->

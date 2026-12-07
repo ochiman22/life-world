@@ -3,6 +3,8 @@
 import { ITEMS, itemName } from '../../shared/items.js';
 import { itemIconUrl } from './itemIcons.js';
 
+const HOTBAR_SIZE = 8;
+
 const NOTICE_TEXT = {
   inv_full: '持ち物がいっぱいです',
   drank: '水を飲んだ',
@@ -38,7 +40,47 @@ export class InventoryUI {
   setInventory(inv) {
     this.slots = inv.slots;
     this.updateBadge();
+    this.renderHotbar();
     if (!this.el.panel.hidden) this.render();
+  }
+
+  /** 画面下のホットバー：持ち物の最初の8枠。食べ物はタップで食べる */
+  renderHotbar() {
+    const bar = this.el.hotbar;
+    if (!bar) return;
+    if (!this.hotCells) {
+      this.hotCells = [];
+      for (let i = 0; i < HOTBAR_SIZE; i++) {
+        const cell = document.createElement('div');
+        cell.className = 'hot';
+        cell.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const s = this.slots[i];
+          if (s && ITEMS[s.id] && ITEMS[s.id].food && this.onUse) this.onUse(i);
+        });
+        bar.append(cell);
+        this.hotCells.push(cell);
+      }
+    }
+    this.hotCells.forEach((cell, i) => {
+      const s = this.slots[i];
+      const key = s ? s.id + ':' + s.n : '';
+      if (cell.dataset.key === key) return;
+      cell.dataset.key = key;
+      cell.textContent = '';
+      cell.classList.toggle('usable', !!(s && ITEMS[s.id] && ITEMS[s.id].food));
+      cell.removeAttribute('aria-label');
+      if (!s) return;
+      const img = document.createElement('img');
+      img.src = itemIconUrl(s.id);
+      img.alt = itemName(s.id);
+      const n = document.createElement('span');
+      n.className = 'n';
+      n.textContent = String(s.n);
+      cell.setAttribute('aria-label', `${itemName(s.id)} ${s.n}個${ITEMS[s.id].food ? '（タップで食べる）' : ''}`);
+      cell.append(img, n);
+    });
   }
 
   updateBadge() {

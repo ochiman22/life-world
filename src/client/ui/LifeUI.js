@@ -37,6 +37,8 @@ export class LifeUI {
   bar(el, value) {
     const v = Math.max(0, Math.min(100, Math.round(value)));
     el.style.setProperty('--v', v + '%');
+    const text = el.querySelector('b');
+    if (text) text.textContent = `${v}/100`;
     el.classList.toggle('low', v < LOW);
     el.setAttribute('aria-valuenow', String(v));
   }

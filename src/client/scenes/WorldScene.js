@@ -63,6 +63,9 @@ export class WorldScene extends Phaser.Scene {
     this.createCursor();
     if (this.invUI) this.invUI.onUse = (i) => this.useSlot(i);
     if (this.lifeUI) this.lifeUI.onRespawn = () => this.respawn();
+    if (this.ui.worldMap) {
+      this.ui.worldMap.provider = () => (this.terrain && this.state ? { terrain: this.terrain, me: this.state } : null);
+    }
 
     if (this.serverUrl) {
       this.net = new NetClient(this.serverUrl, {
@@ -296,7 +299,9 @@ export class WorldScene extends Phaser.Scene {
   /** 画面サイズに合わせてピクセルが整数倍になるよう拡大率を決める */
   applyZoom() {
     const { width, height } = this.scale.gameSize;
-    const zoom = Math.max(2, Math.min(5, Math.round(Math.min(width, height) / 150)));
+    // ピクセルが崩れないよう整数倍。スマホは2倍（短い辺で約12〜13マス見える）、大きい画面ほど3〜4倍
+    const min = Math.min(width, height);
+    const zoom = min < 600 ? 2 : min < 1000 ? 3 : 4;
     this.cameras.main.setZoom(zoom);
   }
 
@@ -369,6 +374,10 @@ export class WorldScene extends Phaser.Scene {
     this.ui.status.textContent = this.status === 'online' ? `${label} ${this.onlineCount}人` : label;
     this.ui.status.dataset.state = this.status;
     this.updatePlace();
+    if (this.ui.minimap && this.state && this.terrain && !this.dead) {
+      const others = [...this.remotes.players.values()].map((r) => ({ x: r.sprite.x, y: r.sprite.y, sleeping: r.sleeping }));
+      this.ui.minimap.draw(this.terrain, this.state, others);
+    }
   }
 
   /** 安全地帯にいるか、いなければ一番近い拠点の方角と距離 */

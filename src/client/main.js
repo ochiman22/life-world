@@ -6,6 +6,7 @@ import { resolveServerUrl } from './config.js';
 import { InventoryUI } from './ui/InventoryUI.js';
 import { LifeUI } from './ui/LifeUI.js';
 import { AccountUI } from './ui/AccountUI.js';
+import { Minimap, WorldMap } from './ui/Minimap.js';
 
 function start() {
   const errorBox = document.getElementById('error');
@@ -27,6 +28,15 @@ function start() {
     grid: document.getElementById('bagGrid'),
     close: document.getElementById('bagClose'),
     toasts: document.getElementById('toasts'),
+    hotbar: document.getElementById('hotbar'),
+  });
+  const minimap = new Minimap(document.getElementById('minimap'));
+  const worldMap = new WorldMap({
+    panel: document.getElementById('worldMap'),
+    canvas: document.getElementById('worldMapCanvas'),
+    button: document.getElementById('mapBtn'),
+    close: document.getElementById('worldMapClose'),
+    caption: document.getElementById('worldMapCaption'),
   });
 
   const lifeUI = new LifeUI({
@@ -71,6 +81,8 @@ function start() {
       status: document.getElementById('status'),
       act: document.getElementById('act'),
       place: document.getElementById('place'),
+      minimap,
+      worldMap,
     },
     invUI,
     lifeUI,
