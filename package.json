@@ -1,6 +1,6 @@
 {
   "name": "life-world",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "private": true,
   "description": "LIFE WORLD - 自由に人生を生きる2Dオンラインサンドボックス",
   "type": "module",

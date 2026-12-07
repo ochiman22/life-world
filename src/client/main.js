@@ -3,6 +3,7 @@
 import { InputController } from './input/InputController.js';
 import { WorldScene } from './scenes/WorldScene.js';
 import { JobUI } from './ui/JobUI.js';
+import { Sound } from './audio/Sound.js';
 import { resolveServerUrl } from './config.js';
 import { InventoryUI } from './ui/InventoryUI.js';
 import { LifeUI } from './ui/LifeUI.js';
@@ -100,6 +101,21 @@ function start() {
       game.scale.resize(w, h);
     }, 100);
   });
+  // 音（BGM・効果音）。メニューでオン・オフ
+  const sound = new Sound();
+  const soundButtons = [['bgmToggle', 'bgm', (v) => sound.setBgm(v)], ['seToggle', 'se', (v) => sound.setSe(v)]];
+  for (const [id, key, set] of soundButtons) {
+    const btn = document.getElementById(id);
+    if (!btn) continue;
+    const show = () => {
+      btn.textContent = sound.settings[key] ? 'オン' : 'オフ';
+      btn.setAttribute('aria-pressed', String(sound.settings[key]));
+      btn.classList.toggle('primary', sound.settings[key]);
+    };
+    show();
+    btn.addEventListener('click', () => { set(!sound.settings[key]); show(); });
+  }
+
   const jobUI = new JobUI({
     panel: document.getElementById('jobPick'),
     list: document.getElementById('jobList'),
@@ -108,6 +124,7 @@ function start() {
 
   game.scene.add('World', WorldScene, true, {
     jobUI,
+    sound,
     controls,
     ui: {
       coords: document.getElementById('coords'),

@@ -30,6 +30,13 @@ import { countItem } from '../../shared/inventory.js';
 import { Animals } from '../player/Animals.js';
 import { drawVehicle } from '../player/RemotePlayers.js';
 import { createStats, tickSurvival, tickStamina, canRun, useItem, packStats } from '../../shared/survival.js';
+
+// お知らせごとの効果音
+const NOTICE_SOUND = {
+  ate: 'eat', drank: 'drink', boiled: 'sizzle', cooked: 'sizzle', watered: 'water', planted: 'till',
+};
+const WARN_NOTICES = new Set(['inv_full', 'not_hungry', 'no_seed', 'no_water', 'salt_water', 'not_yours', 'cant_place',
+  'need_bench', 'no_materials', 'safe_zone', 'job_full', 'job_only', 'no_ammo', 'no_fuel']);
 import { isInSafeZone, nearestOutpost, directionName } from '../../shared/outposts.js';
 
 const WALK_FPS = 8;
@@ -58,6 +65,7 @@ export class WorldScene extends Phaser.Scene {
     this.ui = data.ui;
     this.invUI = data.invUI;
     this.jobUI = data.jobUI || null;
+    this.sound = data.sound || null;
     if (this.jobUI) this.jobUI.onPick = (job) => { if (this.net) this.net.pickJob(job); };
     this.craftUI = data.craftUI;
     this.lifeUI = data.lifeUI;
@@ -101,7 +109,7 @@ export class WorldScene extends Phaser.Scene {
     this.events.once('shutdown', () => window.removeEventListener('keydown', this.onAttackKey));
     if (this.invUI) this.invUI.onUse = (i) => this.useSlot(i);
     // 手に持つ枠が変わったらサーバーに伝える（乗り物に乗る・降りる）
-    if (this.invUI) this.invUI.onSelect = (i) => { if (this.net) this.net.hold(i); };
+    if (this.invUI) this.invUI.onSelect = (i) => { this.sfx('ui'); if (this.net) this.net.hold(i); };
     if (this.lifeUI) this.lifeUI.onRespawn = () => this.respawn();
     if (this.craftUI) {
       this.craftUI.provider = () => (this.inv && this.state
@@ -232,11 +240,19 @@ export class WorldScene extends Phaser.Scene {
       this.terrain.setTile(msg.x, msg.y, msg.v);
       this.chunks.refreshTile(msg.x, msg.y);
     } else if (msg.t === 'hit') {
-      if (msg.id === this.myId) this.hurt(msg.d);
-      else if (this.animals.has(msg.id)) this.animals.flash(msg.id);
-      else this.remotes.flash(msg.id);
+      if (msg.id === this.myId) {
+        this.hurt(msg.d);
+        this.sfx('hurt');
+      } else {
+        this.sfx('hit', this.nearVolume(msg.id));
+        if (this.animals.has(msg.id)) this.animals.flash(msg.id);
+        else this.remotes.flash(msg.id);
+      }
     } else if (msg.t === 'shot') {
       this.showShot(msg);
+      const v = this.volumeAt(msg.x1, msg.y1);
+      this.sfx('shot', v);
+      if (msg.b) this.sfx('boom', this.volumeAt(msg.x2, msg.y2));
     } else if (msg.t === 'crop') {
       this.farm.setCrop(msg.x, msg.y, unpackCrop(msg.c));
       this.chunks.refreshTile(msg.x, msg.y);
@@ -246,10 +262,13 @@ export class WorldScene extends Phaser.Scene {
       if (this.craftUI) this.craftUI.refresh();
     } else if (msg.t === 'gain') {
       if (this.invUI) this.invUI.gain(msg.i, msg.n);
+      this.sfx('pickup');
     } else if (msg.t === 'notice') {
       if (this.invUI) this.invUI.notice(msg.c, msg.i);
+      this.sfx(NOTICE_SOUND[msg.c] || (WARN_NOTICES.has(msg.c) ? 'warn' : null));
     } else if (msg.t === 'job') {
       this.setJob(msg.j);
+      this.sfx('job');
       if (this.invUI) this.invUI.toast(`${JOBS[msg.j].name}として生きる`);
     } else if (msg.t === 'jobs') {
       if (this.jobUI) this.jobUI.update(msg.b);
@@ -269,6 +288,7 @@ export class WorldScene extends Phaser.Scene {
   /** 死亡した：その人生の持ち物はすべて失われる */
   die(cause, livedSec) {
     this.dead = true;
+    this.sfx('death');
     this.job = null;
     if (this.jobUI) { this.jobUI.close(); this.jobUI.setJob(null); }
     // ログインしていない間に死亡（消滅など）していたときは、まだワールドを表示していない
@@ -315,6 +335,7 @@ export class WorldScene extends Phaser.Scene {
     if (now - this.lastActAt < GATHER_COOLDOWN_MS) return;
     this.lastActAt = now;
     this.flashCursor();
+    this.sfx('chop', 0.6);
     const slot = this.invUI ? this.invUI.selected : -1;
     if (this.net) {
       this.net.act(slot);
@@ -342,7 +363,11 @@ export class WorldScene extends Phaser.Scene {
     const now = performance.now();
     if (now - (this.lastAttackAt || 0) < ATTACK_COOLDOWN_MS) return;
     this.lastAttackAt = now;
-    this.showSlash();
+    const held = this.invUI ? this.invUI.held : null;
+    if (!(held && ITEMS[held] && ITEMS[held].gun)) {
+      this.showSlash();
+      this.sfx('swing');
+    }
     if (this.net) this.net.attack(this.invUI ? this.invUI.selected : -1);
   }
 
@@ -396,6 +421,24 @@ export class WorldScene extends Phaser.Scene {
     if (!v) return null;
     if (v.fuel && this.net && this.serverVehicle !== v.code && countItem(this.inv, v.fuel) < 1) return { code: v.code, mul: 1 };
     return v;
+  }
+
+  /** 効果音（音の設定がオフなら鳴らない） */
+  sfx(name, volume = 1) {
+    if (name && this.sound) this.sound.play(name, volume);
+  }
+
+  /** その場所の音の大きさ（遠いほど小さい。約20マスで聞こえなくなる） */
+  volumeAt(x, y) {
+    if (!this.state) return 1;
+    const d = Math.hypot(x - this.state.x, y - this.state.y) / TILE_SIZE;
+    return Math.max(0, 1 - d / 20);
+  }
+
+  /** 人や動物のいる場所の音の大きさ */
+  nearVolume(id) {
+    const a = this.animals.list.get(id) || this.remotes.players.get(id);
+    return a ? this.volumeAt(a.sprite.x, a.sprite.y) : 0.5;
   }
 
   /** 銃の弾の線と爆発 */
@@ -698,6 +741,7 @@ export class WorldScene extends Phaser.Scene {
       this.ui.clock.textContent = `${phaseName(clock.hour)} ${hh}:${mm}`;
     }
     if (this.ui.night) this.ui.night.style.opacity = (darkness(clock.frac) * 0.62).toFixed(3);
+    if (this.sound) this.sound.setNight(darkness(clock.frac) >= 0.5);
   }
 
   /** 安全地帯にいるか、いなければ一番近い拠点の方角と距離 */
