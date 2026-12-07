@@ -101,7 +101,6 @@ function start() {
     invUI,
     lifeUI,
     dpr,
-    zoomButtons: { zoomIn: document.getElementById('zoomIn'), zoomOut: document.getElementById('zoomOut') },
     serverUrl: resolveServerUrl(),
   });
 

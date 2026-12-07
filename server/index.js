@@ -137,7 +137,7 @@ export async function createServer({
           attach(ws, p);
         }).catch((e) => { report(e); ws.close(1011, 'respawn failed'); });
       } else if (msg.t === 'in' && player) {
-        world.setInput(player.id, msg.x, msg.y);
+        world.setInput(player.id, msg.x, msg.y, msg.px, msg.py);
       } else if (msg.t === 'act' && player) {
         const out = world.act(player.id, Date.now());
         for (const m of out.self) send(ws, m);

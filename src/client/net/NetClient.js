@@ -91,8 +91,11 @@ export class NetClient {
     setTimeout(() => this.connect(), wait);
   }
 
-  /** 毎フレーム呼んでよい。変化したときと定期的にだけ実際に送る */
-  sendInput(x, y, now = performance.now()) {
+  /**
+   * 毎フレーム呼んでよい。変化したときと定期的にだけ実際に送る
+   * @param {{x, y}} [pos] 今の位置。止まったときに一緒に送り、サーバーの位置を合わせてもらう
+   */
+  sendInput(x, y, now = performance.now(), pos = null) {
     if (!this.joined) return;
     const qx = Math.round(x * 20) / 20;
     const qy = Math.round(y * 20) / 20;
@@ -101,7 +104,12 @@ export class NetClient {
     const gap = now - this.lastSentAt;
     if (gap < MIN_SEND_GAP_MS) return;
     if (changed || (moving && gap >= INPUT_SEND_MS)) {
-      this.raw({ t: 'in', x: qx, y: qy });
+      const msg = { t: 'in', x: qx, y: qy };
+      if (!moving && pos) {
+        msg.px = Math.round(pos.x * 10) / 10;
+        msg.py = Math.round(pos.y * 10) / 10;
+      }
+      this.raw(msg);
       this.lastSent = { x: qx, y: qy };
       this.lastSentAt = now;
     }

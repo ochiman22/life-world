@@ -15,6 +15,7 @@ import { MAX_PLAYERS, VIEW_TILES, facingToCode } from '../src/shared/protocol.js
 import { isInSafeZone } from '../src/shared/outposts.js';
 
 const VIEW_PX = VIEW_TILES * TILE_SIZE;
+const STOP_SNAP_MAX_PX = TILE_SIZE * 2;
 const CELL_RANGE = Math.ceil(VIEW_PX / CHUNK_PX);
 
 export class World {
@@ -131,8 +132,12 @@ export class World {
     this.players.delete(id);
   }
 
-  /** 入力を受け取る。値はここで必ず検査する（クライアントは信用しない） */
-  setInput(id, x, y) {
+  /**
+   * 入力を受け取る。値はここで必ず検査する（クライアントは信用しない）
+   * 止まったとき（入力0）は、画面で止まった位置 (px, py) も届く。
+   * 通信の遅れでサーバー側だけ少し進みすぎるのを防ぐため、近くて通り抜けのない位置なら合わせる。
+   */
+  setInput(id, x, y, px, py) {
     const p = this.players.get(id);
     if (!p) return;
     const nx = Number(x);
@@ -141,6 +146,23 @@ export class World {
       x: Number.isFinite(nx) ? clamp(nx, -1, 1) : 0,
       y: Number.isFinite(ny) ? clamp(ny, -1, 1) : 0,
     };
+    if (p.input.x === 0 && p.input.y === 0 && px !== undefined) this.acceptStop(p, Number(px), Number(py));
+  }
+
+  /** 画面で止まった位置を受け入れるか（2マス以内・通れる場所・途中に壁がない） */
+  acceptStop(p, px, py) {
+    if (!Number.isFinite(px) || !Number.isFinite(py)) return false;
+    const dist = Math.hypot(px - p.x, py - p.y);
+    if (dist > STOP_SNAP_MAX_PX || this.terrain.footBlocked(px, py)) return false;
+    const steps = Math.ceil(dist / 4);
+    for (let i = 1; i < steps; i++) {
+      const t = i / steps;
+      if (this.terrain.footBlocked(p.x + (px - p.x) * t, p.y + (py - p.y) * t)) return false;
+    }
+    p.x = px;
+    p.y = py;
+    p.moving = false;
+    return true;
   }
 
   /**

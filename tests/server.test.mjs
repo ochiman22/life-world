@@ -7,6 +7,7 @@ import { World } from '../server/World.js';
 import { mulberry32 } from '../src/shared/random.js';
 import { PROTOCOL_VERSION, MAX_PLAYERS } from '../src/shared/protocol.js';
 import { TILE_SIZE, PLAYER_SPEED_TILES } from '../src/shared/constants.js';
+import { T } from '../src/shared/terrain.js';
 
 const quiet = () => {};
 
@@ -183,4 +184,37 @@ test('画面のファイルは配信し、サーバーのコードは配信し�
   } finally {
     await srv.close();
   }
+});
+
+test('止まった位置：近くて通り抜けがなければ合わせ、遠い・壁越しなら無視する', () => {
+  const world = new World({ seed: 42 });
+  const p = world.join();
+  const open = findOpenRow(world.terrain);
+  Object.assign(p, open);
+
+  // 近い（1マス先）：合わせる
+  world.setInput(p.id, 0, 0, open.x + 16, open.y);
+  assert.equal(p.x, open.x + 16);
+
+  // 遠い（5マス先）：無視
+  world.setInput(p.id, 0, 0, open.x + 16 * 6, open.y);
+  assert.equal(p.x, open.x + 16);
+
+  // 歩いている間の位置は受け取らない
+  world.setInput(p.id, 1, 0, open.x, open.y);
+  assert.equal(p.x, open.x + 16);
+
+  // 壁越し：途中に通れないマスがあれば無視
+  const t = world.terrain;
+  const tx = Math.floor((open.x + 16) / 16) + 1;
+  const ty = Math.floor(open.y / 16);
+  const original = t.tileAt.bind(t);
+  t.tileAt = (x, y) => (x === tx && y === ty ? T.MOUNTAIN : original(x, y));
+  world.setInput(p.id, 0, 0, open.x + 16 * 3, open.y);
+  assert.equal(p.x, open.x + 16);
+  t.tileAt = original;
+
+  // 不正な値：無視
+  world.setInput(p.id, 0, 0, 'abc', null);
+  assert.equal(p.x, open.x + 16);
 });

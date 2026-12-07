@@ -50,27 +50,16 @@ export class WorldScene extends Phaser.Scene {
     this.lifeUI = data.lifeUI;
     this.serverUrl = data.serverUrl;
     this.dpr = data.dpr || 1;
-    this.zoomButtons = data.zoomButtons || {};
   }
 
-  /** 見え方の大きさ：絵の1ドットを画面の何ピクセルで描くか（整数にしてドットを崩さない） */
+  /**
+   * 見え方の大きさ（固定）：絵の1ドットを画面の何ピクセルで描くか（整数にしてドットを崩さない）
+   * スマホは1マスが約21ポイント（iPhoneで横に約18マス）。大きい画面は1マス約32ピクセル
+   */
   setupZoom() {
     const cssMin = Math.min(window.innerWidth, window.innerHeight);
-    const target = cssMin < 600 ? 11 : 26; // 1マスを画面上で約何ポイントにするか（スマホは遠目）
-    const auto = Math.max(1, Math.round((this.dpr * target) / TILE_SIZE));
-    this.zoomMax = Math.max(2, Math.ceil(this.dpr * 4));
-    let saved = null;
-    try { saved = Number(localStorage.getItem('lifeworld.zoom')); } catch { /* 保存できない環境 */ }
-    this.zoomLevel = saved >= 1 && saved <= this.zoomMax ? saved : auto;
-    const step = (d) => (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      this.zoomLevel = Math.max(1, Math.min(this.zoomMax, this.zoomLevel + d));
-      try { localStorage.setItem('lifeworld.zoom', String(this.zoomLevel)); } catch { /* 保存できない環境 */ }
-      this.applyZoom();
-    };
-    if (this.zoomButtons.zoomIn) this.zoomButtons.zoomIn.addEventListener('pointerdown', step(1));
-    if (this.zoomButtons.zoomOut) this.zoomButtons.zoomOut.addEventListener('pointerdown', step(-1));
+    const target = cssMin < 600 ? 21.3 : 32;
+    this.zoomLevel = Math.max(1, Math.round((this.dpr * target) / TILE_SIZE));
   }
 
   create() {
@@ -350,7 +339,7 @@ export class WorldScene extends Phaser.Scene {
     }
     const input = this.controls.getVector();
     if (this.net) {
-      this.net.sendInput(input.x, input.y);
+      this.net.sendInput(input.x, input.y, performance.now(), this.state);
       this.reconcile();
     }
     this.state = stepMovement(this.state, input, dt, this.terrain);
