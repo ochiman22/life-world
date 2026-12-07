@@ -22,6 +22,7 @@ function start() {
     document.getElementById('stick'),
     document.getElementById('knob'),
     document.getElementById('act'),
+    document.getElementById('run'),
   );
   const invUI = new InventoryUI({
     button: document.getElementById('bagBtn'),
@@ -52,6 +53,7 @@ function start() {
     hp: document.getElementById('barHp'),
     food: document.getElementById('barFood'),
     water: document.getElementById('barWater'),
+    stamina: document.getElementById('barStamina'),
     death: document.getElementById('death'),
     cause: document.getElementById('deathCause'),
     lived: document.getElementById('deathLived'),
@@ -105,6 +107,10 @@ function start() {
       act: document.getElementById('act'),
       place: document.getElementById('place'),
       clock: document.getElementById('clock'),
+      hurt: document.getElementById('hurt'),
+      tags: document.getElementById('tags'),
+      run: document.getElementById('run'),
+      attackBtn: document.getElementById('attack'),
       night: document.getElementById('night'),
       minimap,
       worldMap,

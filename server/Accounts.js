@@ -81,7 +81,7 @@ export class Accounts {
       return result;
     }
     if (last && !last.alive && !last.deathSeen) {
-      // ログインしていない間に死亡（消滅など）していた
+      // ログインしていない間に死亡（消滅・眠っている間に殺された、など）していた
       await this.store.saveCharacter({ ...last, deathSeen: true });
       result.dead = { cause: last.deathCause || 'vanished', lived: Math.round((last.lastOnlineMs - (last.data.bornAt || last.createdMs)) / 1000) };
       return result;
@@ -110,10 +110,15 @@ export class Accounts {
   }
 
   /** 死亡 */
-  async died(player, cause) {
+  /**
+   * 死亡を保存する
+   * @param {boolean} seen 本人が死亡画面を見たか（眠っている間に殺されたときは false → 次に入ったときに見せる）
+   */
+  async died(player, cause, seen = true) {
+    if (!player.charId) return;
     await this.store.saveCharacter({
       id: player.charId, accountId: player.accountId, worldId: this.worldId, alive: false, safe: true,
-      data: this.world.serializePlayer(player), lastOnlineMs: this.now(), deathCause: cause, deathSeen: true,
+      data: this.world.serializePlayer(player), lastOnlineMs: this.now(), deathCause: cause, deathSeen: seen,
       createdMs: player.createdMs,
     });
   }

@@ -67,6 +67,18 @@ export async function createServer({
   };
   const report = (e) => log('保存エラー: ' + (e && e.message ? e.message : e));
 
+  /** 死亡の処理（餓死・脱水・殺された）。眠っていたキャラは、次に入ったときに死亡画面を見せる */
+  const handleDeath = (d) => {
+    const ws = clients.get(d.id);
+    clients.delete(d.id);
+    if (ws) {
+      ws.player = null;
+      send(ws, { t: 'dead', cause: d.cause, lived: d.livedSec });
+    }
+    accounts.died(d.player, d.cause, !!ws).catch(report);
+    log(`death ${d.id} ${d.cause} (${world.count}人)`);
+  };
+
   /** キャラを接続に結びつけて、最初の状態を送る */
   const attach = (ws, player) => {
     ws.player = player;
@@ -137,11 +149,16 @@ export async function createServer({
           attach(ws, p);
         }).catch((e) => { report(e); ws.close(1011, 'respawn failed'); });
       } else if (msg.t === 'in' && player) {
-        world.setInput(player.id, msg.x, msg.y, msg.px, msg.py);
+        world.setInput(player.id, msg.x, msg.y, msg.px, msg.py, msg.r);
       } else if (msg.t === 'act' && player) {
         const out = world.act(player.id, Date.now(), msg.s);
         for (const m of out.self) send(ws, m);
         for (const m of out.all) broadcast(m);
+      } else if (msg.t === 'atk' && player) {
+        const out = world.attack(player.id, Date.now(), msg.s);
+        for (const m of out.self) send(ws, m);
+        for (const m of out.all) broadcast(m);
+        for (const d of out.deaths) handleDeath(d);
       } else if (msg.t === 'craft' && player) {
         for (const m of world.craft(player.id, msg.r)) send(ws, m);
       } else if (msg.t === 'use' && player) {
@@ -170,16 +187,7 @@ export async function createServer({
     const now = performance.now();
     const deaths = world.tick((now - last) / 1000);
     last = now;
-    for (const d of deaths) {
-      const ws = clients.get(d.id);
-      clients.delete(d.id);
-      if (ws) {
-        ws.player = null;
-        send(ws, { t: 'dead', cause: d.cause, lived: d.livedSec });
-      }
-      accounts.died(d.player, d.cause).catch(report);
-      log(`death ${d.id} ${d.cause} (${world.count}人)`);
-    }
+    for (const d of deaths) handleDeath(d);
     for (const m of world.update(Date.now())) broadcast(m);
   }, tickMs);
 

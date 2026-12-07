@@ -1,7 +1,8 @@
 // アイテムの定義
 // 新しいアイテムはここに追加する。数値は「仮」のものがあり、遊びながら調整する。
 // food: 食べると増える空腹の値 / seed: 植えると育つ作物
-// tool: 手に持って使う道具 / place: 置くと建物になる（地形の種類の番号）
+// tool: 手に持って使う道具 / damage: 攻撃したときのダメージ（素手は8）
+// place: 置くと建物になる（地形の種類の番号）
 
 import { T } from './terrain.js';
 
@@ -19,9 +20,10 @@ export const ITEMS = {
   saltwater: { name: '海水', stack: 10 },
 
   // 道具（手に持って使う）
-  hoe: { name: '石のクワ', stack: 1, tool: 'hoe' },
-  axe: { name: '石の斧', stack: 1, tool: 'axe' },
-  pickaxe: { name: '石のつるはし', stack: 1, tool: 'pickaxe' },
+  hoe: { name: '石のクワ', stack: 1, tool: 'hoe', damage: 10 },
+  axe: { name: '石の斧', stack: 1, tool: 'axe', damage: 15 },
+  pickaxe: { name: '石のつるはし', stack: 1, tool: 'pickaxe', damage: 12 },
+  knife: { name: '石のナイフ', stack: 1, tool: 'knife', damage: 22 }, // 武器
   watering_can: { name: 'じょうろ', stack: 1, tool: 'watering_can' },
   bowl: { name: '木の器', stack: 5, tool: 'bowl' },
 

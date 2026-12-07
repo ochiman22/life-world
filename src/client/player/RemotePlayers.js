@@ -21,7 +21,7 @@ export class RemotePlayers {
     if (msg.enter) for (const e of msg.enter) this.looks.set(e.id, e.look);
     if (msg.leave) for (const id of msg.leave) this.remove(id);
 
-    for (const [id, x, y, f, m, z] of msg.p) {
+    for (const [id, x, y, f, m, z, k] of msg.p) {
       let r = this.players.get(id);
       if (!r) {
         const look = this.looks.get(id);
@@ -32,6 +32,7 @@ export class RemotePlayers {
       r.ty = y;
       r.facing = codeToFacing(f);
       r.moving = m === 1;
+      r.criminal = k === 1;
       // 眠っている（ログアウト中で世界に残っている）キャラは薄く表示する
       const sleeping = z === 1;
       if (r.sleeping !== sleeping) {
@@ -65,10 +66,20 @@ export class RemotePlayers {
     this.looks.clear();
   }
 
+  /** 攻撃が当たった：少しの間点滅させる */
+  flash(id) {
+    const r = this.players.get(id);
+    if (r) r.flash = 0.35;
+  }
+
   update(dtSec) {
     const t = Math.min(1, dtSec * FOLLOW_SPEED);
     for (const r of this.players.values()) {
       const s = r.sprite;
+      if (r.flash > 0) {
+        r.flash -= dtSec;
+        s.setAlpha(r.flash > 0 && Math.floor(r.flash * 20) % 2 === 0 ? 0.25 : r.sleeping ? 0.55 : 1);
+      }
       const dx = r.tx - s.x;
       const dy = r.ty - s.y;
       if (Math.hypot(dx, dy) > SNAP_DIST) s.setPosition(r.tx, r.ty);

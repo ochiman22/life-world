@@ -67,7 +67,7 @@ export class NetClient {
       this.h.onWelcome(msg);
     } else if (msg.t === 's') {
       this.h.onSnapshot(msg);
-    } else if (msg.t === 'tile' || msg.t === 'crop' || msg.t === 'inv' || msg.t === 'gain' || msg.t === 'notice') {
+    } else if (msg.t === 'hit' || msg.t === 'tile' || msg.t === 'crop' || msg.t === 'inv' || msg.t === 'gain' || msg.t === 'notice') {
       this.h.onEvent(msg);
     } else if (msg.t === 'dead') {
       this.h.onDead(msg);
@@ -95,22 +95,23 @@ export class NetClient {
    * 毎フレーム呼んでよい。変化したときと定期的にだけ実際に送る
    * @param {{x, y}} [pos] 今の位置。止まったときに一緒に送り、サーバーの位置を合わせてもらう
    */
-  sendInput(x, y, now = performance.now(), pos = null) {
+  sendInput(x, y, now = performance.now(), pos = null, run = false) {
     if (!this.joined) return;
     const qx = Math.round(x * 20) / 20;
     const qy = Math.round(y * 20) / 20;
-    const changed = qx !== this.lastSent.x || qy !== this.lastSent.y;
+    const changed = qx !== this.lastSent.x || qy !== this.lastSent.y || run !== !!this.lastSent.r;
     const moving = qx !== 0 || qy !== 0;
     const gap = now - this.lastSentAt;
     if (gap < MIN_SEND_GAP_MS) return;
     if (changed || (moving && gap >= INPUT_SEND_MS)) {
       const msg = { t: 'in', x: qx, y: qy };
+      if (run) msg.r = 1;
       if (!moving && pos) {
         msg.px = Math.round(pos.x * 10) / 10;
         msg.py = Math.round(pos.y * 10) / 10;
       }
       this.raw(msg);
-      this.lastSent = { x: qx, y: qy };
+      this.lastSent = { x: qx, y: qy, r: run };
       this.lastSentAt = now;
     }
   }
@@ -118,6 +119,11 @@ export class NetClient {
   /** 行動ボタン（slot = 手に持っている枠。-1 は素手） */
   act(slot = -1) {
     if (this.joined) this.raw({ t: 'act', s: slot });
+  }
+
+  /** 攻撃（slot = 手に持っている枠。-1 は素手） */
+  attack(slot = -1) {
+    if (this.joined) this.raw({ t: 'atk', s: slot });
   }
 
   /** クラフト */

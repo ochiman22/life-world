@@ -78,7 +78,7 @@ export class ChunkRenderer {
 
   /** マスに立つ物のスプライト（足元の位置で前後を決める） */
   makeObject(tx, ty) {
-    const obj = objectFor(this.terrain.tileAt(tx, ty), tx, ty, this.seed) || cropObjectFor(this.cropAt(tx, ty));
+    const obj = objectFor(this.terrain.tileAt(tx, ty), tx, ty, this.seed, this.terrain) || cropObjectFor(this.cropAt(tx, ty));
     if (!obj) return null;
     const baseY = ty * TILE_SIZE + TILE_SIZE - 2;
     return this.scene.add.image(tx * TILE_SIZE + TILE_SIZE / 2, baseY, obj.key)
@@ -103,6 +103,20 @@ export class ChunkRenderer {
     if (!c) return; // 読み込んでいないチャンクは、次に読み込むときに新しい地形で描かれる
     c.image.destroy();
     c.image = this.paintGround(x, y);
+    const k = tx + ',' + ty;
+    const old = c.objects.get(k);
+    if (old) old.destroy();
+    c.objects.delete(k);
+    const sprite = this.makeObject(tx, ty);
+    if (sprite) c.objects.set(k, sprite);
+    // 扉の向きは隣の壁で決まるので、上下左右の物も置き直す
+    for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) this.refreshObject(tx + dx, ty + dy);
+  }
+
+  /** 1マスの物だけを置き直す（地面は描き直さない） */
+  refreshObject(tx, ty) {
+    const c = this.loaded.get(chunkKey(Math.floor(tx / CHUNK_TILES), Math.floor(ty / CHUNK_TILES)));
+    if (!c) return;
     const k = tx + ',' + ty;
     const old = c.objects.get(k);
     if (old) old.destroy();

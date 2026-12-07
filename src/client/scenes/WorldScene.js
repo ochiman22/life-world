@@ -20,10 +20,11 @@ import { Regrowth, GATHER_COOLDOWN_MS } from '../../shared/gather.js';
 import { frontAction, performAction, ACTION_LABELS } from '../../shared/actions.js';
 import { Farm, unpackCrop } from '../../shared/farming.js';
 import { craft, nearWorkbench } from '../../shared/crafting.js';
+import { attackPoint, ATTACK_COOLDOWN_MS } from '../../shared/combat.js';
 import { gameClock, darkness, phaseName } from '../../shared/time.js';
 import { addItem } from '../../shared/inventory.js';
 import { STARTING_ITEMS } from '../../shared/items.js';
-import { createStats, tickSurvival, useItem, packStats } from '../../shared/survival.js';
+import { createStats, tickSurvival, tickStamina, canRun, useItem, packStats } from '../../shared/survival.js';
 import { isInSafeZone, nearestOutpost, directionName } from '../../shared/outposts.js';
 
 const WALK_FPS = 8;
@@ -78,6 +79,17 @@ export class WorldScene extends Phaser.Scene {
     this.dead = false;
     this.setupZoom();
     this.createCursor();
+    // 攻撃ボタン（PCは F キー）
+    if (this.ui.attackBtn) {
+      this.ui.attackBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.attack();
+      });
+    }
+    this.onAttackKey = (e) => { if (e.code === 'KeyF') this.attack(); };
+    window.addEventListener('keydown', this.onAttackKey);
+    this.events.once('shutdown', () => window.removeEventListener('keydown', this.onAttackKey));
     if (this.invUI) this.invUI.onUse = (i) => this.useSlot(i);
     if (this.lifeUI) this.lifeUI.onRespawn = () => this.respawn();
     if (this.craftUI) {
@@ -86,16 +98,17 @@ export class WorldScene extends Phaser.Scene {
       this.craftUI.onCraft = (id) => this.craftItem(id);
     }
     this.localStructures = new Map(); // オフライン用：置いた建物
+    this.predStamina = { stamina: 100, exhausted: false, restSec: 0, water: 100 }; // オンライン用：手元で予測するスタミナ
     if (this.ui.worldMap) {
       this.ui.worldMap.provider = () => (this.terrain && this.state ? { terrain: this.terrain, me: this.state } : null);
     }
 
     if (this.serverUrl) {
       this.net = new NetClient(this.serverUrl, {
-        onWelcome: (m) => this.startWorld({
+        onWelcome: (m) => { this.myId = m.id; this.startWorld({
           id: m.id, seed: m.seed, x: m.you.x, y: m.you.y, facing: codeToFacing(m.you.f), look: m.you.look,
           tiles: m.tiles || [], crops: m.crops || [], now: m.now, inv: unpackInventory(m.inv || []),
-        }, m.n),
+        }, m.n); },
         onSnapshot: (m) => this.onSnapshot(m),
         onEvent: (m) => this.onEvent(m),
         onDead: (m) => this.die(m.cause, m.lived),
@@ -151,6 +164,7 @@ export class WorldScene extends Phaser.Scene {
       this.player.setTexture(this.currentTexture).setPosition(info.x, info.y).setVisible(true);
     }
 
+    this.predStamina = { stamina: 100, exhausted: false, restSec: 0, water: 100 };
     // 時計：サーバーの時刻に合わせる（ゲーム内時間は現実の時刻から計算する）
     if (Number.isFinite(info.now)) this.timeOffset = info.now - Date.now();
 
@@ -178,10 +192,20 @@ export class WorldScene extends Phaser.Scene {
   onSnapshot(msg) {
     if (!this.started) return;
     this.onlineCount = msg.n;
-    if (msg.st) this.lastStats = { hp: msg.st[0], food: msg.st[1], water: msg.st[2] };
+    if (msg.st) {
+      this.lastStats = { hp: msg.st[0], food: msg.st[1], water: msg.st[2] };
+      // スタミナは手元でも計算しているので、大きくずれたときだけサーバーの値に合わせる
+      const server = msg.st[3];
+      if (Number.isFinite(server) && Math.abs(server - this.predStamina.stamina) > 10) {
+        this.predStamina.stamina = server;
+        if (server <= 0) this.predStamina.exhausted = true;
+      }
+    }
     this.serverPos = { x: msg.you[0], y: msg.you[1], moving: msg.you[3] === 1 };
-    if (msg.st && this.lifeUI) this.lifeUI.setStats(msg.st, (t) => this.invUI && this.invUI.toast(t, null, true));
+    // スタミナのゲージは手元の予測で毎フレーム描くので、ここでは体力・空腹・水分だけ
+    if (msg.st && this.lifeUI) this.lifeUI.setStats(msg.st.slice(0, 3), (t) => this.invUI && this.invUI.toast(t, null, true));
     this.remotes.applySnapshot(msg);
+    this.amCriminal = msg.cr === 1;
   }
 
   /** サーバーからのできごと（マスの変化・持ち物・お知らせ） */
@@ -190,6 +214,9 @@ export class WorldScene extends Phaser.Scene {
     if (msg.t === 'tile') {
       this.terrain.setTile(msg.x, msg.y, msg.v);
       this.chunks.refreshTile(msg.x, msg.y);
+    } else if (msg.t === 'hit') {
+      if (msg.id === this.myId) this.hurt(msg.d);
+      else this.remotes.flash(msg.id);
     } else if (msg.t === 'crop') {
       this.farm.setCrop(msg.x, msg.y, unpackCrop(msg.c));
       this.chunks.refreshTile(msg.x, msg.y);
@@ -269,6 +296,98 @@ export class WorldScene extends Phaser.Scene {
     for (const [tx, ty] of r.crops) this.chunks.refreshTile(tx, ty);
     if (r.regrow) this.localRegrowth.schedule(r.regrow.tx, r.regrow.ty, r.regrow.type, Date.now() + r.regrow.afterSec * 1000);
     if (this.lifeUI) this.lifeUI.setStats(packStats(this.localStats));
+  }
+
+  /** 攻撃ボタン：目の前を攻撃する（当たったかどうかはサーバーが決める） */
+  attack() {
+    if (!this.started || this.dead) return;
+    const now = performance.now();
+    if (now - (this.lastAttackAt || 0) < ATTACK_COOLDOWN_MS) return;
+    this.lastAttackAt = now;
+    this.showSlash();
+    if (this.net) this.net.attack(this.invUI ? this.invUI.selected : -1);
+  }
+
+  /** 攻撃のエフェクト（向いている方向に白い弧） */
+  showSlash() {
+    if (!this.textures.exists('slash')) {
+      const c = document.createElement('canvas');
+      c.width = 16;
+      c.height = 16;
+      const g = c.getContext('2d');
+      g.fillStyle = 'rgba(255,255,255,0.9)';
+      for (const [x, y] of [[3, 12], [4, 10], [5, 8], [6, 6], [8, 5], [10, 4], [12, 4], [13, 5]]) g.fillRect(x, y, 2, 2);
+      g.fillStyle = 'rgba(255,240,200,0.6)';
+      for (const [x, y] of [[5, 12], [6, 10], [7, 8], [9, 7], [11, 6]]) g.fillRect(x, y, 1, 1);
+      this.textures.addCanvas('slash', c);
+    }
+    const pt = attackPoint(this.state.x, this.state.y, this.state.facing);
+    if (!this.slash) this.slash = this.add.image(pt.x, pt.y, 'slash');
+    const flip = this.state.facing === 'left';
+    this.slash.setPosition(pt.x, pt.y).setDepth(1e9).setVisible(true).setAlpha(1);
+    if (this.slash.setFlipX) this.slash.setFlipX(flip);
+    this.slashTime = 0.15;
+  }
+
+  updateSlash(dt) {
+    if (!this.slash || !(this.slashTime > 0)) return;
+    this.slashTime -= dt;
+    if (this.slashTime <= 0) this.slash.setVisible(false);
+    else this.slash.setAlpha(this.slashTime / 0.15);
+  }
+
+  /** 自分が攻撃された：画面の縁を赤く光らせる */
+  hurt(damage) {
+    if (this.ui.hurt) {
+      this.ui.hurt.classList.remove('on');
+      void this.ui.hurt.offsetWidth; // アニメーションをやり直す
+      this.ui.hurt.classList.add('on');
+    }
+    if (this.invUI) this.invUI.toast(`攻撃された！（-${damage}）`, null, true);
+    const cam = this.cameras.main;
+    if (cam.shake) cam.shake(120, 0.004);
+  }
+
+  /** 頭の上の「犯罪者」表示（自分と、近くの人） */
+  updateTags() {
+    const box = this.ui.tags;
+    if (!box) return;
+    const want = [];
+    if (this.amCriminal && !this.dead && this.state) want.push(['me', this.state.x, this.state.y]);
+    for (const [id, r] of this.remotes.players) if (r.criminal) want.push([id, r.sprite.x, r.sprite.y]);
+    this.tagEls = this.tagEls || new Map();
+    const keep = new Set();
+    for (const [id, x, y] of want) {
+      keep.add(id);
+      let el = this.tagEls.get(id);
+      if (!el) {
+        el = document.createElement('div');
+        el.className = 'tag-criminal';
+        el.textContent = '犯罪者';
+        box.append(el);
+        this.tagEls.set(id, el);
+      }
+      const p = this.worldToScreen(x, y - 25);
+      el.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px) translate(-50%, -100%)`;
+    }
+    for (const [id, el] of this.tagEls) {
+      if (!keep.has(id)) {
+        el.remove();
+        this.tagEls.delete(id);
+      }
+    }
+  }
+
+  /** ワールドの位置(px) → 画面上の位置（CSSのピクセル） */
+  worldToScreen(x, y) {
+    const cam = this.cameras.main;
+    const z = cam.zoom || this.zoomLevel || 1;
+    const wv = cam.worldView;
+    if (wv && wv.width > 0) return { x: ((x - wv.x) * z) / this.dpr, y: ((y - wv.y) * z) / this.dpr };
+    return {
+      x: ((x - this.state.x) * z) / this.dpr + window.innerWidth / 2,
+      y: ((y - this.state.y) * z) / this.dpr + window.innerHeight / 2,
+    };
   }
 
   /** 手に持っているもの（ホットバーで選んだ枠のアイテム。素手は null） */
@@ -372,8 +491,10 @@ export class WorldScene extends Phaser.Scene {
     const dt = delta / 1000;
     if (this.dead) {
       this.remotes.update(dt);
+      this.updateTags();
       return;
     }
+    this.updateSlash(dt);
     // オフライン：生存の数値を手元で計算する
     if (!this.net && this.localStats) {
       const cause = tickSurvival(this.localStats, dt);
@@ -384,11 +505,18 @@ export class WorldScene extends Phaser.Scene {
       }
     }
     const input = this.controls.getVector();
+    const wantRun = this.controls.runHeld;
     if (this.net) {
-      this.net.sendInput(input.x, input.y, performance.now(), this.state);
+      this.net.sendInput(input.x, input.y, performance.now(), this.state, wantRun);
       this.reconcile();
     }
-    this.state = stepMovement(this.state, input, dt, this.terrain);
+    // 走る：スタミナがあるときだけ。オンラインでもサーバーと同じ計算で先に動かす（サーバーの値で補正）
+    const stam = this.net ? this.predStamina : this.localStats;
+    const run = wantRun && canRun(stam);
+    this.state = stepMovement(this.state, { ...input, run }, dt, this.terrain);
+    tickStamina(stam, run && this.state.moving, dt);
+    if (this.net && this.lifeUI) this.lifeUI.setStamina(stam.stamina);
+    if (this.ui.run) this.ui.run.classList.toggle('tired', !!stam.exhausted);
     this.player.setPosition(this.state.x, this.state.y);
     this.player.setDepth(this.state.y); // 手前のものほど上に描く
 
@@ -432,6 +560,7 @@ export class WorldScene extends Phaser.Scene {
     this.updateCursor(dt);
 
     this.remotes.update(dt);
+    this.updateTags();
     this.chunks.update(this.state.x, this.state.y, this.viewHalfSize());
 
     this.hudTimer += delta;

@@ -9,6 +9,7 @@ export const WORLD_TILES = CHUNK_TILES * WORLD_CHUNKS; // 256x256マス
 export const WORLD_PX = WORLD_TILES * TILE_SIZE;
 
 export const PLAYER_SPEED_TILES = 4.5;  // 歩く速さ（マス/秒）
+export const RUN_MULTIPLIER = 1.75;     // 走ると何倍の速さか
 export const PLAYER_RADIUS_PX = 5;      // 足元の当たり判定の半径
 export const SPAWN_MARGIN_TILES = 16;   // ワールドの端からこのマス数より内側にスポーン
 

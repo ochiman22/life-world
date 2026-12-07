@@ -89,6 +89,7 @@ function describe(id) {
   if (!d) return '';
   const text = {
     hoe: '手に持つと草地を耕せる',
+    knife: '手に持って攻撃すると強い（ダメージ22）',
     axe: '手に持つと木材が2倍取れる',
     pickaxe: '手に持つと石が2倍取れる',
     watering_can: '手に持って水をくむと、1回で水5つ',

@@ -12,9 +12,12 @@ import { Regrowth, GATHER_COOLDOWN_MS } from '../src/shared/gather.js';
 import { performAction } from '../src/shared/actions.js';
 import { Farm, packCrop } from '../src/shared/farming.js';
 import { craft, nearWorkbench } from '../src/shared/crafting.js';
+import {
+  ATTACK_COOLDOWN_MS, CRIME_MS, damageFor, findTarget, isCriminal,
+} from '../src/shared/combat.js';
 import { gameClock } from '../src/shared/time.js';
 import { STARTING_ITEMS } from '../src/shared/items.js';
-import { createStats, tickSurvival, useItem, packStats } from '../src/shared/survival.js';
+import { createStats, tickSurvival, tickStamina, canRun, useItem, packStats } from '../src/shared/survival.js';
 import { MAX_PLAYERS, VIEW_TILES, facingToCode } from '../src/shared/protocol.js';
 import { isInSafeZone } from '../src/shared/outposts.js';
 
@@ -96,7 +99,9 @@ export class World {
       inv,
       stats: { ...createStats(), ...data.stats },
       bornAt: data.bornAt || Date.now(),
+      criminalUntil: data.criminalUntil || 0,
       lastActAt: 0,
+      lastAttackAt: 0,
     };
     this.players.set(player.id, player);
     return player;
@@ -107,6 +112,7 @@ export class World {
     return {
       x: round1(p.x), y: round1(p.y), facing: p.facing, look: p.look,
       inv: packInventory(p.inv), stats: { ...p.stats }, bornAt: p.bornAt,
+      criminalUntil: p.criminalUntil || 0,
     };
   }
 
@@ -156,7 +162,7 @@ export class World {
    * 止まったとき（入力0）は、画面で止まった位置 (px, py) も届く。
    * 通信の遅れでサーバー側だけ少し進みすぎるのを防ぐため、近くて通り抜けのない位置なら合わせる。
    */
-  setInput(id, x, y, px, py) {
+  setInput(id, x, y, px, py, run = false) {
     const p = this.players.get(id);
     if (!p) return;
     const nx = Number(x);
@@ -164,6 +170,7 @@ export class World {
     p.input = {
       x: Number.isFinite(nx) ? clamp(nx, -1, 1) : 0,
       y: Number.isFinite(ny) ? clamp(ny, -1, 1) : 0,
+      run: run === 1 || run === true, // 走りたい（実際に走れるかはスタミナで決まる）
     };
     if (p.input.x === 0 && p.input.y === 0 && px !== undefined) this.acceptStop(p, Number(px), Number(py));
   }
@@ -209,6 +216,40 @@ export class World {
     for (const [x, y, v] of r.tiles) out.all.push({ t: 'tile', x, y, v });
     for (const [x, y, crop] of r.crops) out.all.push({ t: 'crop', x, y, c: packCrop(crop) });
     if (r.regrow) this.regrowth.schedule(r.regrow.tx, r.regrow.ty, r.regrow.type, nowMs + r.regrow.afterSec * 1000);
+    return out;
+  }
+
+  /**
+   * 攻撃する（目の前の人。素手でもよい）
+   * @returns {{self: object[], all: object[], deaths: object[]}}
+   *   deaths: 殺された人（tick の deaths と同じ形。online=false なら眠っていたキャラ）
+   */
+  attack(id, nowMs, slot = -1) {
+    const out = { self: [], all: [], deaths: [] };
+    const p = this.players.get(id);
+    if (!p || !p.online || nowMs - p.lastAttackAt < ATTACK_COOLDOWN_MS) return out;
+    p.lastAttackAt = nowMs;
+    const i = Number.isInteger(slot) && slot >= 0 && slot < p.inv.slots.length ? slot : -1;
+    const held = i >= 0 && p.inv.slots[i] ? p.inv.slots[i].id : null;
+    const target = findTarget(p, this.players.values());
+    if (!target) return out;
+    if (this.isSafeAt(p) || this.isSafeAt(target)) {
+      out.self.push({ t: 'notice', c: 'safe_zone' });
+      return out;
+    }
+    const dmg = damageFor(held);
+    const innocent = !isCriminal(target, nowMs);
+    target.stats.hp = Math.max(0, target.stats.hp - dmg);
+    if (innocent) p.criminalUntil = Math.max(p.criminalUntil || 0, nowMs + CRIME_MS.assault);
+    out.all.push({ t: 'hit', id: target.id, by: p.id, d: dmg });
+    if (target.stats.hp <= 0) {
+      if (innocent) p.criminalUntil = Math.max(p.criminalUntil, nowMs + CRIME_MS.murder);
+      out.deaths.push({
+        id: target.id, charId: target.charId, cause: 'killed', online: target.online, player: target,
+        livedSec: Math.round((nowMs - target.bornAt) / 1000),
+      });
+      this.leave(target.id); // 死亡：その人生の持ち物はすべて失われる
+    }
     return out;
   }
 
@@ -265,11 +306,13 @@ export class World {
         deaths.push({ id: p.id, charId: p.charId, cause, livedSec: Math.round((Date.now() - p.bornAt) / 1000), player: p });
         continue;
       }
-      const next = stepMovement(p, p.input, dtSec, this.terrain);
+      const run = p.input.run && canRun(p.stats);
+      const next = stepMovement(p, { ...p.input, run }, dtSec, this.terrain);
       p.x = next.x;
       p.y = next.y;
       p.facing = next.facing;
       p.moving = next.moving;
+      tickStamina(p.stats, run && next.moving, dtSec);
     }
     for (const d of deaths) this.leave(d.id); // 死亡：その人生の持ち物はすべて失われる
     return deaths;
@@ -283,6 +326,7 @@ export class World {
     const grid = this.buildGrid();
     const out = new Map();
     const online = this.count;
+    const nowMs = this.now();
     for (const me of this.players.values()) {
       if (!me.online) continue;
       const near = new Set();
@@ -298,7 +342,8 @@ export class World {
             if (o === me) continue;
             if (Math.abs(o.x - me.x) > VIEW_PX || Math.abs(o.y - me.y) > VIEW_PX) continue;
             near.add(o.id);
-            rows.push([o.id, round1(o.x), round1(o.y), facingToCode(o.facing), o.moving ? 1 : 0, o.online ? 0 : 1]);
+            rows.push([o.id, round1(o.x), round1(o.y), facingToCode(o.facing), o.moving ? 1 : 0, o.online ? 0 : 1,
+              isCriminal(o, nowMs) ? 1 : 0]);
             if (!me.visible.has(o.id)) enter.push({ id: o.id, look: o.look });
           }
         }
@@ -311,6 +356,7 @@ export class World {
         t: 's',
         you: [round1(me.x), round1(me.y), facingToCode(me.facing), me.moving ? 1 : 0],
         st: packStats(me.stats),
+        cr: isCriminal(me, nowMs) ? 1 : 0,
         p: rows,
         n: online,
       };

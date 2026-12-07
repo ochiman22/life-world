@@ -96,11 +96,14 @@
   #barHp { --c: #d83a34; --c-hi: #f0675f; }
   #barFood { --c: #db8b2e; --c-hi: #f2b45e; }
   #barWater { --c: #2f8fd8; --c-hi: #6bbdf2; }
+  #barStamina { --c: #6aa83a; --c-hi: #9fd46a; }
+  #barStamina .meter { height: 10px; }
+  #barStamina .meter b { font-size: 10px; }
 
   /* 安全地帯・最寄りの拠点 */
   #place {
     position: fixed; z-index: 4; pointer-events: none;
-    top: calc(var(--pad-t) + 108px); left: calc(var(--pad-l) + 10px); max-width: calc(100vw - 190px);
+    top: calc(var(--pad-t) + 128px); left: calc(var(--pad-l) + 10px); max-width: calc(100vw - 190px);
     background: rgba(26, 17, 10, .82); border: 2px solid var(--wood); border-radius: 4px;
     padding: 3px 8px; font-size: 12px;
   }
@@ -158,12 +161,12 @@
   .hot.sel { border-color: var(--accent); background: #5a3c1f; box-shadow: 0 0 0 2px var(--accent), inset 0 2px 0 rgba(0,0,0,.35); transform: translateY(-3px); }
   /* 手に持っているもの（採集ボタンの上） */
   #held {
-    position: fixed; z-index: 4; pointer-events: none; right: calc(var(--pad-r) + 10px);
-    bottom: calc(var(--pad-b) + 96px); width: 90px; text-align: center; font-size: 11px;
+    position: fixed; z-index: 4; pointer-events: none; right: calc(var(--pad-r) + 86px);
+    bottom: calc(var(--pad-b) + 90px); width: 90px; text-align: center; font-size: 11px;
     background: rgba(26, 17, 10, .82); border: 2px solid var(--wood); border-radius: 4px; padding: 1px 4px;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
-  @media (max-aspect-ratio: 1/1) { #held { bottom: calc(var(--pad-b) + 160px); } }
+  @media (max-aspect-ratio: 1/1) { #held { bottom: calc(var(--pad-b) + 154px); } }
   /* クラフト画面 */
   #craft { width: min(94vw, 420px); }
   #craftBench { margin: 0 0 8px; font-size: 12px; color: var(--dim); }
@@ -184,10 +187,40 @@
     background: radial-gradient(circle at 50% 35%, #5a3a20, #2b1d12 70%);
   }
   #act.pressed { transform: scale(.92); filter: brightness(1.3); }
+  /* 攻撃ボタン（採集ボタンの左）と走るボタン（採集ボタンの上） */
+  .rbtn {
+    position: fixed; z-index: 4; border-radius: 50%; color: var(--ink); touch-action: none; font-size: 14px;
+  }
+  #attack {
+    width: 58px; height: 58px; right: calc(var(--pad-r) + 102px); bottom: calc(var(--pad-b) + 26px);
+    background: radial-gradient(circle at 50% 35%, #7a2a22, #3a1410 70%); border-color: #9a3a2e;
+  }
+  #attack:active { transform: scale(.92); filter: brightness(1.3); }
+  #run {
+    width: 54px; height: 54px; right: calc(var(--pad-r) + 28px); bottom: calc(var(--pad-b) + 104px);
+    background: radial-gradient(circle at 50% 35%, #4a5a2a, #23300f 70%);
+  }
+  #run.on { background: radial-gradient(circle at 50% 35%, #8ec44e, #3f6a1c 70%); color: #10200a; }
+  #run.on.tired { background: radial-gradient(circle at 50% 35%, #8a7a3a, #3a3010 70%); color: var(--ink); }
   /* 縦長の画面では、ホットバーの上に置く */
   @media (max-aspect-ratio: 1/1) {
     #act { bottom: calc(var(--pad-b) + 82px); }
-    #toasts { bottom: calc(var(--pad-b) + 196px) !important; }
+    #attack { bottom: calc(var(--pad-b) + 90px); }
+    #run { bottom: calc(var(--pad-b) + 168px); }
+    #toasts { bottom: calc(var(--pad-b) + 226px) !important; }
+  }
+  /* 攻撃されたときの赤い光 */
+  #hurt {
+    position: fixed; inset: 0; z-index: 3; pointer-events: none; opacity: 0;
+    box-shadow: inset 0 0 80px 30px rgba(220, 30, 20, .75);
+  }
+  #hurt.on { animation: hurt .5s ease-out; }
+  @keyframes hurt { 0% { opacity: 1; } 100% { opacity: 0; } }
+  /* 頭の上の「犯罪者」 */
+  #tags { position: fixed; inset: 0; z-index: 3; pointer-events: none; overflow: hidden; }
+  .tag-criminal {
+    position: absolute; left: 0; top: 0; padding: 0 5px; font-size: 11px; line-height: 16px; white-space: nowrap;
+    color: #fff; background: rgba(170, 24, 20, .92); border: 1px solid #ff8a7a; border-radius: 3px;
   }
 
   /* 操作説明・お知らせ・エラー */
@@ -283,6 +316,8 @@
 <body>
 <div id="game"></div>
 <div id="night"></div>
+<div id="tags"></div>
+<div id="hurt"></div>
 <div id="touch"></div>
 <div id="stick"><div><div id="knob"></div></div></div>
 
@@ -298,6 +333,10 @@
   </div>
   <div class="gauge" id="barWater" role="meter" aria-label="水分" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
     <span class="ico"><svg viewBox="0 0 8 8" shape-rendering="crispEdges" aria-hidden="true"><path fill="#4fa3e3" d="M3 0h2v2h1v2h1v3H6v1H2V7H1V4h1V2h1z"/><path fill="#bfe1fb" d="M2 4h1v2H2z"/></svg></span>
+    <span class="meter"><i></i><b>100/100</b></span>
+  </div>
+  <div class="gauge" id="barStamina" role="meter" aria-label="スタミナ" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+    <span class="ico"><svg viewBox="0 0 8 8" shape-rendering="crispEdges" aria-hidden="true"><path fill="#9fd46a" d="M4 0h2v1H5v2h2v1H6v1H5v1H4v1H3V5h1V4H2V3h1V2h1z"/></svg></span>
     <span class="meter"><i></i><b>100/100</b></span>
   </div>
 </div>
@@ -344,8 +383,10 @@
 <div id="hotbar" class="frame" aria-label="ホットバー"></div>
 <button class="frame" id="act" type="button" aria-label="行動">採集</button>
 <div id="held">素手</div>
+<button class="frame rbtn" id="attack" type="button" aria-label="攻撃">攻撃</button>
+<button class="frame rbtn" id="run" type="button" aria-label="走る" aria-pressed="false">走る</button>
 
-<div id="help" class="frame">ドラッグで移動。下の枠をタップすると手に持つ<br>右下のボタンは、持っているものと目の前に合わせて変わる<br>食べ物は、選んだ枠をもう一度タップで食べる</div>
+<div id="help" class="frame">ドラッグで移動・「走る」で走る（スタミナ制）<br>下の枠をタップすると手に持つ。右下のボタンは目の前に合わせて変わる<br>「攻撃」で目の前の人を攻撃（安全地帯の中ではできない）</div>
 <div id="toasts" aria-live="polite"></div>
 
 <!-- 窓：持ち物 -->

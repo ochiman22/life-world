@@ -10,6 +10,7 @@ export const RECIPES = [
   { id: 'hoe', out: ['hoe', 1], need: [['wood', 2], ['stone', 2], ['fiber', 2]] },
   { id: 'axe', out: ['axe', 1], need: [['wood', 2], ['stone', 3], ['fiber', 2]] },
   { id: 'pickaxe', out: ['pickaxe', 1], need: [['wood', 2], ['stone', 3], ['fiber', 2]] },
+  { id: 'knife', out: ['knife', 1], need: [['wood', 1], ['stone', 2], ['fiber', 1]] },
   { id: 'workbench', out: ['workbench', 1], need: [['wood', 6]] },
   { id: 'campfire', out: ['campfire', 1], need: [['wood', 3], ['stone', 3]] },
   { id: 'watering_can', out: ['watering_can', 1], need: [['wood', 4], ['fiber', 2]], bench: true },

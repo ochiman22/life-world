@@ -21,10 +21,11 @@ export class LifeUI {
 
   /** @param {[number, number, number]} st 体力・空腹・水分 */
   setStats(st, toast) {
-    const [hp, food, water] = st;
+    const [hp, food, water, stamina] = st;
     this.bar(this.el.hp, hp);
     this.bar(this.el.food, food);
     this.bar(this.el.water, water);
+    if (stamina !== undefined && this.el.stamina) this.bar(this.el.stamina, stamina);
     // 少なくなったときに一度だけ知らせる
     if (toast) {
       if (food < LOW && !this.warned.food) toast('お腹がすいてきた');
@@ -32,6 +33,11 @@ export class LifeUI {
     }
     this.warned.food = food < LOW;
     this.warned.water = water < LOW;
+  }
+
+  /** スタミナだけ更新する（走っている間は毎フレーム） */
+  setStamina(value) {
+    if (this.el.stamina) this.bar(this.el.stamina, value);
   }
 
   bar(el, value) {

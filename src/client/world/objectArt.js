@@ -53,6 +53,7 @@ const ART = {
   'wall-wood': () => wall('wood'),
   'wall-stone': () => wall('stone'),
   door: () => door(),
+  'door-side': () => doorSide(),
   workbench: () => workbench(),
   campfire: () => campfire(),
 };
@@ -73,12 +74,20 @@ export function ensureObjectTextures(scene) {
 }
 
 /** そのマスに立てる物（なければ null） */
-export function objectFor(type, tx, ty, seed) {
+export function objectFor(type, tx, ty, seed, terrain = null) {
   const def = OBJECTS[type];
   if (!def) return null;
+  // 扉：上か下に壁（または扉）が続いていれば、縦の壁にはめた横向きの扉にする
+  if (type === T.DOOR && terrain) {
+    const vertical = WALL_LIKE.has(terrain.tileAt(tx, ty - 1)) || WALL_LIKE.has(terrain.tileAt(tx, ty + 1));
+    const horizontal = WALL_LIKE.has(terrain.tileAt(tx - 1, ty)) || WALL_LIKE.has(terrain.tileAt(tx + 1, ty));
+    if (vertical && !horizontal) return { key: 'door-side', originY: origins.get('door-side') ?? 1 };
+  }
   const key = def.variants[Math.floor(rand01(tx, ty, seed + 991) * def.variants.length)];
   return { key, originY: origins.get(key) ?? 1 };
 }
+
+const WALL_LIKE = new Set([T.WOOD_WALL, T.STONE_WALL, T.DOOR]);
 
 /** 作物のスプライト（段階ごとに絵が変わる） */
 export function cropObjectFor(crop) {
@@ -414,6 +423,28 @@ function door() {
   // 取っ手
   p.rect(o + 11, 13, 2, 2, '#e9c46a');
   p.set(o + 11, 13, '#fff1b8');
+  p.outline('#2e1c0d');
+  return { canvas: p.toCanvas(), baseY };
+}
+
+/** 横向きの扉（縦に並んだ壁にはめた扉。上から見ると細い板に見える） */
+function doorSide() {
+  const w = 16;
+  const h = 27;
+  const p = new Pixels(w + 2, h);
+  const baseY = h - 2;
+  const o = 1;
+  // 上下の枠（壁の切れ目に合わせた柱）
+  p.rect(o + 4, 1, 8, 3, '#8a5c32');
+  p.rect(o + 4, 1, 8, 1, '#b0814e');
+  p.rect(o + 4, baseY - 4, 8, 4, '#6c4524');
+  p.rect(o + 4, baseY - 4, 8, 1, '#8a5c32');
+  // 扉の板（縦に長い。横から見た厚み＋取っ手）
+  p.rect(o + 6, 4, 4, baseY - 8, '#a8733f');
+  p.rect(o + 6, 4, 1, baseY - 8, '#c08a50');
+  p.rect(o + 9, 4, 1, baseY - 8, '#7a5030');
+  for (const y of [8, 13, 18]) p.rect(o + 6, y, 4, 1, '#8a5c32');
+  p.rect(o + 10, 12, 2, 2, '#e9c46a');
   p.outline('#2e1c0d');
   return { canvas: p.toCanvas(), baseY };
 }

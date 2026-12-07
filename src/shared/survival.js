@@ -15,14 +15,47 @@ export const SURVIVAL = {
   drinkAmount: 25,                    // 1回飲むと増える水分
 };
 
+// 走る（仮の値）：全力で約6秒走れ、休むと約8秒で回復。0になったら25まで回復するまで走れない
+export const STAMINA = {
+  drainPerSec: STAT_MAX / 6,
+  regenPerSec: STAT_MAX / 8,
+  regenDelaySec: 0.8, // 走るのをやめてから回復が始まるまで
+  recoverAt: 25,
+};
+
 export const DEATH_CAUSES = {
   starvation: '餓死',
   dehydration: '脱水',
   vanished: '消滅（7日間ログインしなかった）',
+  killed: '他のプレイヤーに殺された',
 };
 
 export function createStats() {
-  return { hp: STAT_MAX, food: STAT_MAX, water: STAT_MAX };
+  return { hp: STAT_MAX, food: STAT_MAX, water: STAT_MAX, stamina: STAT_MAX };
+}
+
+/** 今走れるか */
+export function canRun(s) {
+  return (s.stamina ?? STAT_MAX) > 0 && !s.exhausted;
+}
+
+/**
+ * スタミナを進める
+ * @param {boolean} running 実際に走って動いたか
+ */
+export function tickStamina(s, running, dtSec) {
+  const dt = Math.max(0, Math.min(dtSec, 1));
+  if (s.stamina === undefined) s.stamina = STAT_MAX;
+  if (running) {
+    s.stamina = Math.max(0, s.stamina - STAMINA.drainPerSec * dt);
+    s.restSec = 0;
+    if (s.stamina === 0) s.exhausted = true;
+    s.water = Math.max(0, s.water - SURVIVAL.waterPerSec * dt); // 走っている間は水分が倍の速さで減る
+  } else {
+    s.restSec = (s.restSec || 0) + dt;
+    if (s.restSec >= STAMINA.regenDelaySec) s.stamina = Math.min(STAT_MAX, s.stamina + STAMINA.regenPerSec * dt);
+    if (s.exhausted && s.stamina >= STAMINA.recoverAt) s.exhausted = false;
+  }
 }
 
 /**
@@ -66,7 +99,7 @@ export function drink(stats) {
   stats.water = Math.min(STAT_MAX, stats.water + SURVIVAL.drinkAmount);
 }
 
-/** 通信用：整数にまとめる */
+/** 通信用：整数にまとめる（体力・空腹・水分・スタミナ） */
 export function packStats(s) {
-  return [Math.ceil(s.hp), Math.ceil(s.food), Math.ceil(s.water)];
+  return [Math.ceil(s.hp), Math.ceil(s.food), Math.ceil(s.water), Math.ceil(s.stamina ?? STAT_MAX)];
 }

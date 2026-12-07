@@ -4,6 +4,7 @@
 const STICK_RADIUS = 48; // スティックを倒しきる距離(px)
 
 const ACTION_KEYS = new Set(['Space', 'KeyE', 'Enter']);
+const RUN_KEYS = new Set(['ShiftLeft', 'ShiftRight']);
 
 const KEY_DIRS = {
   ArrowUp: [0, -1], KeyW: [0, -1],
@@ -18,8 +19,11 @@ export class InputController {
    * @param {HTMLElement} stick スティックの土台
    * @param {HTMLElement} knob スティックのつまみ
    */
-  constructor(touchLayer, stick, knob, actionButton = null) {
+  constructor(touchLayer, stick, knob, actionButton = null, runButton = null) {
     this.touchLayer = touchLayer;
+    this.runButton = runButton;
+    this.runToggle = false; // 走るボタン：押すたびに 走る／歩く を切り替える
+    this.runKeys = new Set();
     this.actionButton = actionButton;
     this.actionKeys = new Set();
     this.actionTouch = false;
@@ -34,8 +38,17 @@ export class InputController {
     this.onKeyDown = (e) => {
       if (KEY_DIRS[e.code]) { this.keys.add(e.code); e.preventDefault(); }
       if (ACTION_KEYS.has(e.code)) { this.actionKeys.add(e.code); e.preventDefault(); }
+      if (RUN_KEYS.has(e.code)) this.runKeys.add(e.code);
     };
-    this.onKeyUp = (e) => { this.keys.delete(e.code); this.actionKeys.delete(e.code); };
+    this.onKeyUp = (e) => { this.keys.delete(e.code); this.actionKeys.delete(e.code); this.runKeys.delete(e.code); };
+    this.onRunDown = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.runToggle = !this.runToggle;
+      runButton.classList.toggle('on', this.runToggle);
+      runButton.setAttribute('aria-pressed', String(this.runToggle));
+    };
+    if (runButton) runButton.addEventListener('pointerdown', this.onRunDown);
     this.onBlur = () => { this.keys.clear(); this.actionKeys.clear(); this.actionTouch = false; this.release(); };
     // 採集ボタン（押している間、くり返し採集する）
     this.onActDown = (e) => {
@@ -98,6 +111,11 @@ export class InputController {
     this.pointerId = null;
     this.touchVec = { x: 0, y: 0 };
     this.stick.classList.remove('on');
+  }
+
+  /** 走りたいか（走るボタンがオン、または Shift を押している） */
+  get runHeld() {
+    return this.runToggle || this.runKeys.size > 0;
   }
 
   /** 採集ボタン（またはキー）が押されているか */

@@ -2,7 +2,7 @@
 // 将来はサーバーでも同じ関数を使い、サーバー側で位置を判定する（チート対策）。
 
 import {
-  TILE_SIZE, WORLD_PX, PLAYER_SPEED_TILES, PLAYER_RADIUS_PX, MAX_STEP_SEC,
+  TILE_SIZE, WORLD_PX, PLAYER_SPEED_TILES, PLAYER_RADIUS_PX, MAX_STEP_SEC, RUN_MULTIPLIER,
 } from './constants.js';
 
 const DEAD_ZONE = 0.15; // スティックの遊び
@@ -36,7 +36,8 @@ export function clamp(v, min, max) {
 export function stepMovement(state, input, dtSec, terrain = null) {
   const dt = clamp(Number.isFinite(dtSec) ? dtSec : 0, 0, MAX_STEP_SEC);
   const dir = normalizeInput(input.x, input.y);
-  const speed = PLAYER_SPEED_TILES * TILE_SIZE;
+  // 走るかどうかは呼び出し側がスタミナを見て決める（input.run）
+  const speed = PLAYER_SPEED_TILES * TILE_SIZE * (input.run ? RUN_MULTIPLIER : 1);
   const nx = clamp(state.x + dir.x * speed * dt, PLAYER_RADIUS_PX, WORLD_PX - PLAYER_RADIUS_PX);
   const ny = clamp(state.y + dir.y * speed * dt, PLAYER_RADIUS_PX, WORLD_PX - PLAYER_RADIUS_PX);
 
