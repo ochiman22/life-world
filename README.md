@@ -58,4 +58,6 @@ life-world/
 
 ## GitHub Pages 版
 
-`https://ochiman22.github.io/life-world/` はオフライン版。`src/client/config.js` の `PUBLIC_SERVER_URL` にサーバーのURLを書くと、こちらからも接続できる。
+本番のサーバー: https://life-world-uhjt.onrender.com
+
+`https://ochiman22.github.io/life-world/` からも、同じサーバーに接続する（接続先は `src/client/config.js` の `PUBLIC_SERVER_URL`）。

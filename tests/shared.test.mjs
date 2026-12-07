@@ -90,6 +90,6 @@ test('接続先の決め方：Render・GitHub Pages・その他', async () => {
   const loc = (protocol, host) => ({ protocol, host, hostname: host.split(':')[0] });
   assert.equal(resolveServerUrl(loc('https:', 'life-world.onrender.com')), 'wss://life-world.onrender.com/ws');
   assert.equal(resolveServerUrl(loc('http:', 'localhost:8080')), 'ws://localhost:8080/ws');
-  assert.equal(resolveServerUrl(loc('https:', 'ochiman22.github.io')), null); // 未設定ならオフライン
+  assert.equal(resolveServerUrl(loc('https:', 'ochiman22.github.io')), 'wss://life-world-uhjt.onrender.com/ws');
   assert.equal(resolveServerUrl(loc('https:', 'example.com')), null);
 });
