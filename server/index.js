@@ -161,6 +161,8 @@ export async function createServer({
         for (const m of out.self) send(ws, m);
         for (const m of out.all) broadcast(m);
         for (const d of out.deaths) handleDeath(d);
+      } else if (msg.t === 'mv' && player) {
+        for (const m of world.moveItem(player.id, msg.a, msg.b)) send(ws, m);
       } else if (msg.t === 'hold' && player) {
         world.setHeld(player.id, msg.s);
       } else if (msg.t === 'job' && player) {

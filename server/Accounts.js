@@ -161,6 +161,7 @@ export function welcomeMessage(world, player) {
     crops: world.farm.serialize().crops,
     now: Date.now(), // 時計を合わせるため（ゲーム内時間は現実の時刻から計算する）
     inv: packInventory(player.inv),
+    w: player.inv.weapon ? [player.inv.weapon.id, player.inv.weapon.n] : 0, // 装備欄
     job: player.job, // null なら職業の選択画面を出す
     jobs: player.job ? undefined : jobBoard(world.players.values()),
   };

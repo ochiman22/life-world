@@ -127,6 +127,11 @@ export class NetClient {
     if (this.joined) this.raw({ t: 'atk', s: slot });
   }
 
+  /** 持ち物の入れ替え・装備（-1 は装備欄） */
+  move(a, b) {
+    if (this.joined) this.raw({ t: 'mv', a, b });
+  }
+
   /** 手に持つ枠（乗り物に乗る・降りる） */
   hold(slot) {
     if (this.joined) this.raw({ t: 'hold', s: slot });

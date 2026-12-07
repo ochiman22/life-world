@@ -30,6 +30,8 @@ function start() {
     button: document.getElementById('bagBtn'),
     panel: document.getElementById('bag'),
     grid: document.getElementById('bagGrid'),
+    equip: document.getElementById('bagEquip'),
+    actions: document.getElementById('bagActions'),
     close: document.getElementById('bagClose'),
     toasts: document.getElementById('toasts'),
     hotbar: document.getElementById('hotbar'),

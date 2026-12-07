@@ -51,10 +51,13 @@ test('素手でうさぎを倒すと、生肉と毛皮が手に入る。ハン�
     Object.assign(p, { x: f.x, y: f.y, facing: 'right' });
     const r = world.wildlife.spawn('rabbit', f.x + 13, f.y + 2);
     let t = 1_000_000;
+    const self = [];
     for (let i = 0; i < 3 && world.wildlife.animals.has(r.id); i++) {
       r.x = f.x + 13; r.y = f.y + 2;
-      world.attack(p.id, (t += 1000));
+      self.push(...world.attack(p.id, (t += 1000)).self);
     }
+    assert.ok(!self.some((m) => m.c === 'inv_full'), '空きがあるのに「いっぱい」と出ない');
+    assert.ok(self.some((m) => m.t === 'gain' && m.i === 'raw_meat'));
     assert.ok(!world.wildlife.animals.has(r.id), 'うさぎは倒れる');
     assert.equal(countItem(p.inv, 'raw_meat'), job === 'hunter' ? 2 : 1);
     assert.equal(countItem(p.inv, 'hide'), 1);

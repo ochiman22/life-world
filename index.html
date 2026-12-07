@@ -287,9 +287,25 @@
   }
   .slot img { width: 70%; height: 70%; image-rendering: pixelated; }
   .slot.usable { border-color: #b88a3a; }
-  .slot.usable::after { content: "食べる"; position: absolute; left: 3px; top: 1px; font-size: 10px; color: var(--accent); }
+
   .slot .n { position: absolute; right: 3px; bottom: 0; font-size: 12px; text-shadow: 1px 1px 0 #000, -1px -1px 0 #000; }
-  .bagnote { margin: 8px 0 0; font-size: 12px; color: var(--dim); }
+  .bagnote { margin: 8px 0 6px; font-size: 12px; color: var(--dim); }
+  #bag { width: min(94vw, 440px); }
+  #bagEquip { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid rgba(255,255,255,.1); }
+  #bagEquip .slot { width: 52px; flex: none; }
+  .slot.weapon { border-color: #9a3a2e; background: #3a1a14; }
+  .equip-label { display: grid; gap: 2px; font-size: 12px; }
+  .equip-label b { font-weight: 400; color: var(--accent); }
+  .slot.hb { background: #43301c; }
+  .slot.picked { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); transform: translateY(-2px); }
+  #bagGrid { row-gap: 6px; }
+  /* 横持ち：持ち物は横に広く（10列） */
+  @media (min-aspect-ratio: 1/1) {
+    #bag { width: min(92vw, 600px); }
+    #bagGrid { grid-template-columns: repeat(10, minmax(0, 1fr)); }
+  }
+  #attack img { width: 22px; height: 22px; image-rendering: pixelated; display: block; margin: 0 auto -2px; }
+  #attack span { display: block; font-size: 11px; }
 
   #worldMap { width: min(94vw, 94vh, 560px); }
   #worldMapCanvas { width: 100%; aspect-ratio: 1; image-rendering: pixelated; display: block; border: 2px solid #120a05; }
@@ -441,14 +457,15 @@
 <button class="frame rbtn" id="attack" type="button" aria-label="攻撃">攻撃</button>
 <button class="frame rbtn" id="run" type="button" aria-label="走る" aria-pressed="false">走る</button>
 
-<div id="help" class="frame">ドラッグで移動・「走る」で走る（スタミナ制）<br>下の枠をタップすると手に持つ。右下のボタンは目の前に合わせて変わる<br>「攻撃」で目の前の人を攻撃（安全地帯の中ではできない）</div>
+<div id="help" class="frame">ドラッグで移動・「走る」で走る（スタミナ制）<br>下の枠をタップすると手に持つ。右下のボタンは目の前に合わせて変わる<br>持ち物画面で武器を「装備」すると、攻撃ボタンで使う</div>
 <div id="toasts" aria-live="polite"></div>
 
 <!-- 窓：持ち物 -->
 <section id="bag" class="window frame" hidden aria-label="持ち物">
   <header><h2>持ち物</h2><button class="close" id="bagClose" type="button" aria-label="閉じる">×</button></header>
+  <div id="bagEquip"></div>
   <div id="bagGrid"></div>
-  <p class="bagnote">上の8枠は、画面下のホットバーにも表示されます</p>
+  <div id="bagActions"></div>
 </section>
 
 <!-- 窓：クラフト -->

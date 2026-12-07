@@ -22,7 +22,7 @@ import { Wildlife } from './Wildlife.js';
 import { ANIMALS } from '../src/shared/animals.js';
 import { traceShot, inBlast, HUNTER_GUN_DAMAGE, HUNTER_AMMO_SAVE } from '../src/shared/weapons.js';
 import { attackPoint, HIT_RADIUS_PX } from '../src/shared/combat.js';
-import { countItem } from '../src/shared/inventory.js';
+import { countItem, moveItem, isEquippable } from '../src/shared/inventory.js';
 import { removeItems } from '../src/shared/crafting.js';
 import { createStats, tickSurvival, tickStamina, canRun, useItem, packStats } from '../src/shared/survival.js';
 import { MAX_PLAYERS, VIEW_TILES, facingToCode } from '../src/shared/protocol.js';
@@ -97,6 +97,7 @@ export class World {
   addPlayer(data, { charId = null, accountId = null, online = true, createdMs = Date.now() }) {
     const inv = createInventory();
     (data.inv || []).forEach((s, i) => { if (s && i < inv.slots.length) inv.slots[i] = { id: s[0], n: s[1] }; });
+    if (data.weapon && ITEMS[data.weapon[0]]) inv.weapon = { id: data.weapon[0], n: data.weapon[1] };
     const player = {
       id: String(this.nextId++),
       charId,
@@ -131,7 +132,8 @@ export class World {
   serializePlayer(p) {
     return {
       x: round1(p.x), y: round1(p.y), facing: p.facing, look: p.look,
-      inv: packInventory(p.inv), stats: { ...p.stats }, bornAt: p.bornAt,
+      inv: packInventory(p.inv), weapon: p.inv.weapon ? [p.inv.weapon.id, p.inv.weapon.n] : 0,
+      stats: { ...p.stats }, bornAt: p.bornAt,
       criminalUntil: p.criminalUntil || 0,
       crimeHidden: !!p.crimeHidden,
       job: p.job,
@@ -244,7 +246,7 @@ export class World {
       day: this.day, rng: this.rng, isOccupied: (tx, ty) => this.someoneOn(tx, ty),
     });
     for (const [tx, ty] of r.cancelRegrow) this.regrowth.cancel(tx, ty);
-    if (r.invChanged) out.self.push({ t: 'inv', s: packInventory(p.inv) });
+    if (r.invChanged) out.self.push(this.invMsg(p));
     for (const g of r.gains) out.self.push({ t: 'gain', i: g.i, n: g.n });
     for (const n of r.notices) out.self.push({ t: 'notice', ...n });
     for (const [x, y, v] of r.tiles) out.all.push({ t: 'tile', x, y, v });
@@ -262,8 +264,10 @@ export class World {
     const out = { self: [], all: [], deaths: [] };
     const p = this.players.get(id);
     if (!p || !p.online || !p.job || nowMs < (p.nextAttackAt || 0)) return out;
+    // 使う武器：装備欄の武器。空なら手に持っている武器（なければ素手）
     const i = Number.isInteger(slot) && slot >= 0 && slot < p.inv.slots.length ? slot : -1;
-    const held = i >= 0 && p.inv.slots[i] ? p.inv.slots[i].id : null;
+    const inHand = i >= 0 && p.inv.slots[i] && isEquippable(p.inv.slots[i].id) ? p.inv.slots[i].id : null;
+    const held = p.inv.weapon ? p.inv.weapon.id : inHand;
     const def = held ? ITEMS[held] : null;
     if (def && def.gun) return this.shoot(p, def.gun, nowMs, out);
     p.nextAttackAt = nowMs + ATTACK_COOLDOWN_MS;
@@ -326,11 +330,11 @@ export class World {
     let changed = false;
     for (const [item, n0] of ANIMALS[a.kind].drops) {
       const n = n0 + (p.job === 'hunter' && item === 'raw_meat' ? 1 : 0);
-      const got = n - addItem(p.inv, item, n);
+      const got = addItem(p.inv, item, n); // 実際に入った数
       if (got > 0) { out.self.push({ t: 'gain', i: item, n: got }); changed = true; }
       if (got < n) out.self.push({ t: 'notice', c: 'inv_full' });
     }
-    if (changed) out.self.push({ t: 'inv', s: packInventory(p.inv) });
+    if (changed) out.self.push(this.invMsg(p));
   }
 
   /** 銃を撃つ（弾を1つ使う。ハンターは半分の確率で使わない） */
@@ -341,7 +345,7 @@ export class World {
     const hunter = p.job === 'hunter';
     if (!(hunter && this.rng() < HUNTER_AMMO_SAVE)) {
       removeItems(p.inv, gun.ammo, 1);
-      out.self.push({ t: 'inv', s: packInventory(p.inv) });
+      out.self.push(this.invMsg(p));
     }
     const targets = [];
     for (const o of this.players.values()) {
@@ -374,7 +378,7 @@ export class World {
       removeItems(p.inv, v.fuel, 1);
       p.fuelSec += v.fuelSec * (p.job === 'inventor' ? 2 : 1);
       p.noFuelWarned = false;
-      this.privateOut.push([p.id, { t: 'inv', s: packInventory(p.inv) }]);
+      this.privateOut.push([p.id, this.invMsg(p)]);
     }
     return v.mul;
   }
@@ -384,6 +388,20 @@ export class World {
     const out = this.privateOut;
     this.privateOut = [];
     return out;
+  }
+
+  /** 持ち物の送り方（枠と装備欄） */
+  invMsg(p) {
+    return { t: 'inv', s: packInventory(p.inv), w: p.inv.weapon ? [p.inv.weapon.id, p.inv.weapon.n] : 0 };
+  }
+
+  /** 持ち物の入れ替え・装備（a → b。-1 は装備欄）。本人に送るメッセージを返す */
+  moveItem(id, a, b) {
+    const p = this.players.get(id);
+    if (!p) return [];
+    const r = moveItem(p.inv, a, b);
+    if (!r.ok) return r.reason === 'not_weapon' ? [{ t: 'notice', c: 'not_weapon' }] : [];
+    return [this.invMsg(p)];
   }
 
   /** ホットバーで選んだ枠（乗り物に乗るかどうか） */
@@ -406,7 +424,7 @@ export class World {
     if (!p || !p.job || typeof recipeId !== 'string') return [];
     const r = craft(p.inv, recipeId, { nearBench: nearWorkbench(this.terrain, p.x, p.y), job: p.job });
     if (!r.ok) return [{ t: 'notice', c: r.reason }];
-    return [{ t: 'inv', s: packInventory(p.inv) }, { t: 'gain', i: r.item, n: r.n }];
+    return [this.invMsg(p), { t: 'gain', i: r.item, n: r.n }];
   }
 
   /** 持ち物を使う（食べる）。本人に送るメッセージを返す */
@@ -415,7 +433,7 @@ export class World {
     if (!p || !Number.isInteger(index) || index < 0 || index >= p.inv.slots.length) return [];
     const r = useItem(p.inv, index, p.stats);
     if (!r.ok) return r.reason === 'not_hungry' ? [{ t: 'notice', c: 'not_hungry' }] : [];
-    return [{ t: 'inv', s: packInventory(p.inv) }, { t: 'notice', c: 'ate', i: r.item }];
+    return [this.invMsg(p), { t: 'notice', c: 'ate', i: r.item }];
   }
 
   /** 時間で起きること（資源の再生・日の変わり目の作物の成長）。全員に送るメッセージを返す */

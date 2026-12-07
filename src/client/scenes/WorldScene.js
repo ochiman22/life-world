@@ -15,7 +15,8 @@ import { ChunkRenderer } from '../world/ChunkRenderer.js';
 import { createCharacterTextures, charTextureKey, CHAR_ORIGIN_Y } from '../player/characterTextures.js';
 import { RemotePlayers } from '../player/RemotePlayers.js';
 import { NetClient } from '../net/NetClient.js';
-import { createInventory, unpackInventory } from '../../shared/inventory.js';
+import { createInventory, unpackInventory, moveItem, isEquippable } from '../../shared/inventory.js';
+import { itemIconUrl } from '../ui/itemIcons.js';
 import { Regrowth, GATHER_COOLDOWN_MS } from '../../shared/gather.js';
 import { frontAction, performAction, ACTION_LABELS } from '../../shared/actions.js';
 import { Farm, unpackCrop } from '../../shared/farming.js';
@@ -109,7 +110,15 @@ export class WorldScene extends Phaser.Scene {
     this.events.once('shutdown', () => window.removeEventListener('keydown', this.onAttackKey));
     if (this.invUI) this.invUI.onUse = (i) => this.useSlot(i);
     // 手に持つ枠が変わったらサーバーに伝える（乗り物に乗る・降りる）
-    if (this.invUI) this.invUI.onSelect = (i) => { this.sfx('ui'); if (this.net) this.net.hold(i); };
+    if (this.invUI) this.invUI.onSelect = (i) => { this.sfx('ui'); if (this.net) this.net.hold(i); this.updateAttackIcon(); };
+    // 持ち物の入れ替え・装備（オフラインは手元で同じルール）
+    if (this.invUI) this.invUI.onMove = (a, b) => {
+      this.sfx('ui');
+      if (this.net) { this.net.move(a, b); return; }
+      const r = moveItem(this.inv, a, b);
+      if (r.ok) this.onEvent({ t: 'inv', s: this.inv.slots.map((x) => (x ? [x.id, x.n] : 0)), w: this.inv.weapon ? [this.inv.weapon.id, this.inv.weapon.n] : 0 });
+      else if (r.reason === 'not_weapon') this.onEvent({ t: 'notice', c: 'not_weapon' });
+    };
     if (this.lifeUI) this.lifeUI.onRespawn = () => this.respawn();
     if (this.craftUI) {
       this.craftUI.provider = () => (this.inv && this.state
@@ -127,7 +136,7 @@ export class WorldScene extends Phaser.Scene {
         onWelcome: (m) => { this.myId = m.id; this.setJob(m.job, m.jobs);
           if (this.invUI && this.invUI.selected >= 0) this.net.hold(this.invUI.selected); this.startWorld({
           id: m.id, seed: m.seed, x: m.you.x, y: m.you.y, facing: codeToFacing(m.you.f), look: m.you.look,
-          tiles: m.tiles || [], crops: m.crops || [], now: m.now, inv: unpackInventory(m.inv || []),
+          tiles: m.tiles || [], crops: m.crops || [], now: m.now, inv: unpackInventory(m.inv || [], m.w),
         }, m.n); },
         onSnapshot: (m) => this.onSnapshot(m),
         onEvent: (m) => this.onEvent(m),
@@ -202,6 +211,7 @@ export class WorldScene extends Phaser.Scene {
     this.chunks.update(info.x, info.y, this.viewHalfSize());
     this.inv = info.inv;
     if (this.invUI) this.invUI.setInventory(this.inv);
+    this.updateAttackIcon();
     this.started = true;
     this.updateHud();
   }
@@ -257,8 +267,9 @@ export class WorldScene extends Phaser.Scene {
       this.farm.setCrop(msg.x, msg.y, unpackCrop(msg.c));
       this.chunks.refreshTile(msg.x, msg.y);
     } else if (msg.t === 'inv') {
-      this.inv = unpackInventory(msg.s);
+      this.inv = unpackInventory(msg.s, msg.w);
       if (this.invUI) this.invUI.setInventory(this.inv);
+      this.updateAttackIcon();
       if (this.craftUI) this.craftUI.refresh();
     } else if (msg.t === 'gain') {
       if (this.invUI) this.invUI.gain(msg.i, msg.n);
@@ -363,7 +374,7 @@ export class WorldScene extends Phaser.Scene {
     const now = performance.now();
     if (now - (this.lastAttackAt || 0) < ATTACK_COOLDOWN_MS) return;
     this.lastAttackAt = now;
-    const held = this.invUI ? this.invUI.held : null;
+    const held = this.attackWeapon();
     if (!(held && ITEMS[held] && ITEMS[held].gun)) {
       this.showSlash();
       this.sfx('swing');
@@ -421,6 +432,33 @@ export class WorldScene extends Phaser.Scene {
     if (!v) return null;
     if (v.fuel && this.net && this.serverVehicle !== v.code && countItem(this.inv, v.fuel) < 1) return { code: v.code, mul: 1 };
     return v;
+  }
+
+  /** 攻撃に使う武器：装備欄の武器。空なら手に持っている武器（なければ素手 = null） */
+  attackWeapon() {
+    if (this.inv && this.inv.weapon) return this.inv.weapon.id;
+    const held = this.invUI ? this.invUI.held : null;
+    return held && isEquippable(held) ? held : null;
+  }
+
+  /** 攻撃ボタンに、使う武器の絵を出す */
+  updateAttackIcon() {
+    const btn = this.ui.attackBtn;
+    if (!btn) return;
+    const id = this.attackWeapon();
+    if (btn.dataset.weapon === (id || '')) return;
+    btn.dataset.weapon = id || '';
+    btn.textContent = '';
+    if (id) {
+      const img = document.createElement('img');
+      img.src = itemIconUrl(id);
+      img.alt = '';
+      btn.append(img);
+    }
+    const label = document.createElement('span');
+    label.textContent = '攻撃';
+    btn.append(label);
+    btn.setAttribute('aria-label', id ? `攻撃（${ITEMS[id].name}）` : '攻撃（素手）');
   }
 
   /** 効果音（音の設定がオフなら鳴らない） */
