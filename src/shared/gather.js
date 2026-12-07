@@ -3,7 +3,7 @@
 // 取り尽くすとマスが変わり（木→森の地面、岩→岩場）、しばらくすると元に戻る。
 
 import { TILE_SIZE } from './constants.js';
-import { T } from './terrain.js';
+import { T, FOOT_HALF_W, FOOT_UP, FOOT_DOWN } from './terrain.js';
 import { addItem, spaceFor } from './inventory.js';
 
 // 仮の値：採集できる回数・再生までの秒数
@@ -23,13 +23,14 @@ export const GATHER_COOLDOWN_MS = 400; // 採集1回の間隔
 
 /** 立っている位置と向きから、目の前のマスを求める */
 export function gatherTarget(x, y, facing) {
-  let px = x;
-  let py = y - 2;
-  if (facing === 'down') py = y + 9;
-  else if (facing === 'up') py = y - 11;
-  else if (facing === 'left') px = x - 11;
-  else if (facing === 'right') px = x + 11;
-  return { tx: Math.floor(px / TILE_SIZE), ty: Math.floor(py / TILE_SIZE) };
+  // 目の前のマス＝「足元のすぐ外側」の1マス。自分の足が重なっているマスは指さない
+  // （置こうとして「人が立っている」と言われないように）
+  const footTx = Math.floor(x / TILE_SIZE);
+  const footTy = Math.floor((y - 1) / TILE_SIZE);
+  if (facing === 'right') return { tx: Math.floor((x + FOOT_HALF_W) / TILE_SIZE) + 1, ty: footTy };
+  if (facing === 'left') return { tx: Math.floor((x - FOOT_HALF_W) / TILE_SIZE) - 1, ty: footTy };
+  if (facing === 'down') return { tx: footTx, ty: Math.floor((y + FOOT_DOWN) / TILE_SIZE) + 1 };
+  return { tx: footTx, ty: Math.floor((y - FOOT_UP) / TILE_SIZE) - 1 };
 }
 
 export function isGatherable(type) {

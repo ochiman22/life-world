@@ -11,6 +11,7 @@ import { ITEMS } from './items.js';
 export const ATTACK_COOLDOWN_MS = 600;
 export const HAND_DAMAGE = 8;
 export const HIT_RADIUS_PX = 14;
+export const MELEE_RANGE_PX = 22; // 近接攻撃が届く距離（体の中心どうし）
 export const CRIME_MS = {
   assault: 30 * 60 * 1000, // 罪のない人を攻撃
   murder: 2 * 60 * 60 * 1000, // 罪のない人を殺す

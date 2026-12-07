@@ -38,11 +38,11 @@ export const ITEMS = {
   // 銃（ハンターが作れる。攻撃ボタンで撃つ。弾を使う）
   rifle: {
     name: '猟銃', stack: 1, tool: 'gun', damage: 8,
-    gun: { damage: 30, rangeTiles: 8, ammo: 'ammo', cooldownMs: 900 },
+    gun: { damage: 30, rangeTiles: 14, ammo: 'ammo', cooldownMs: 800 },
   },
   grenade_launcher: {
     name: 'グレネードランチャー', stack: 1, tool: 'gun', damage: 8,
-    gun: { damage: 40, rangeTiles: 6, ammo: 'grenade', cooldownMs: 1600, blastPx: 26 },
+    gun: { damage: 40, rangeTiles: 11, ammo: 'grenade', cooldownMs: 1400, blastPx: 30 },
   },
 
   // 乗り物（発明家が作れる。手に持っている間、乗っている）

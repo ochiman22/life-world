@@ -71,6 +71,7 @@ test('キラーの罪の札は警官にしか見えない。キラー以外の�
 
   // 市民が罪のない人を攻撃すると、全員に見える
   face(world, citizen, cop);
+  for (const p of [killer, victim]) Object.assign(p, { x: citizen.x - 60, y: citizen.y });
   world.attack(citizen.id, 1_000_000);
   const s2 = world.buildSnapshots();
   assert.equal(s2.get(victim.id).p.find((r) => r[0] === citizen.id)[6], 1);

@@ -20,8 +20,8 @@ import { gameClock } from '../src/shared/time.js';
 import { STARTING_ITEMS, ITEMS } from '../src/shared/items.js';
 import { Wildlife } from './Wildlife.js';
 import { ANIMALS } from '../src/shared/animals.js';
-import { traceShot, inBlast, HUNTER_GUN_DAMAGE, HUNTER_AMMO_SAVE } from '../src/shared/weapons.js';
-import { attackPoint, HIT_RADIUS_PX } from '../src/shared/combat.js';
+import { aimShot, inBlast, HUNTER_GUN_DAMAGE, HUNTER_AMMO_SAVE } from '../src/shared/weapons.js';
+import { MELEE_RANGE_PX } from '../src/shared/combat.js';
 import { countItem, moveItem, isEquippable } from '../src/shared/inventory.js';
 import { removeItems } from '../src/shared/crafting.js';
 import { createStats, tickSurvival, tickStamina, canRun, useItem, packStats } from '../src/shared/survival.js';
@@ -273,19 +273,8 @@ export class World {
     p.nextAttackAt = nowMs + ATTACK_COOLDOWN_MS;
     p.lastAttackAt = nowMs;
 
-    // 一番近い相手（人か動物）
-    const pt = attackPoint(p.x, p.y, p.facing);
-    let best = null;
-    let bestD = HIT_RADIUS_PX;
-    for (const o of this.players.values()) {
-      if (o === p) continue;
-      const d = Math.hypot(o.x - pt.x, o.y - 6 - pt.y);
-      if (d <= bestD) { best = { player: o }; bestD = d; }
-    }
-    for (const a of this.wildlife.near(p.x, p.y, 40)) {
-      const d = Math.hypot(a.x - pt.x, a.y - 4 - pt.y);
-      if (d <= bestD) { best = { animal: a }; bestD = d; }
-    }
+    // 一番近い相手（人か動物）。真正面でなくても、前の方の近くにいれば当たる（狙いの補助）
+    const best = this.meleeTarget(p);
     if (!best) return out;
     if (best.animal) {
       if (this.isSafeAt(p)) { out.self.push({ t: 'notice', c: 'safe_zone' }); return out; }
@@ -300,6 +289,26 @@ export class World {
     const mul = jobDamageMultiplier(p.job, isCriminal(target, nowMs));
     this.hitPlayer(p, target, Math.round(damageFor(held) * mul), nowMs, out);
     return out;
+  }
+
+  /** 近接攻撃の相手：体の中心から22px以内で、向いている側（横60度くらいまで）の一番近い人か動物 */
+  meleeTarget(p) {
+    const [fx, fy] = { down: [0, 1], up: [0, -1], left: [-1, 0], right: [1, 0] }[p.facing] || [0, 1];
+    const cx = p.x;
+    const cy = p.y - 6;
+    let best = null;
+    let bestD = Infinity;
+    const consider = (x, y, ref) => {
+      const vx = x - cx;
+      const vy = y - cy;
+      const d = Math.hypot(vx, vy);
+      if (d > MELEE_RANGE_PX) return;
+      if (d >= 1 && (vx * fx + vy * fy) / d < 0.45) return; // 後ろや真横の相手には当たらない
+      if (d < bestD) { best = ref; bestD = d; }
+    };
+    for (const o of this.players.values()) if (o !== p) consider(o.x, o.y - 6, { player: o });
+    for (const a of this.wildlife.near(p.x, p.y, 40)) consider(a.x, a.y - 4, { animal: a });
+    return best;
   }
 
   /** 人に当たった（罪・死亡の判定も） */
@@ -353,7 +362,7 @@ export class World {
       targets.push({ x: o.x, cy: o.y - 6, player: o });
     }
     for (const a of this.wildlife.near(p.x, p.y, (gun.rangeTiles + 2) * TILE_SIZE)) targets.push({ x: a.x, cy: a.y - 4, animal: a });
-    const r = traceShot(p, gun.rangeTiles, targets, this.terrain);
+    const r = aimShot(p, gun.rangeTiles, targets, this.terrain); // 向いている方向の近くの相手を自動で狙う
     out.all.push({ t: 'shot', by: p.id, x1: round1(r.x1), y1: round1(r.y1), x2: round1(r.x2), y2: round1(r.y2), b: gun.blastPx ? 1 : 0 });
     const victims = gun.blastPx ? inBlast(r.x2, r.y2, gun.blastPx, targets) : r.hit ? [r.hit] : [];
     const base = gun.damage * (hunter ? HUNTER_GUN_DAMAGE : 1);

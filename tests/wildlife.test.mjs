@@ -214,3 +214,26 @@ test('焚き火の前で生肉を持って「焼く」と焼き肉になる。�
   }
   assert.ok(iron > 15 && iron < 70, `鉄鉱石 ${iron}/200`);
 });
+
+test('狙いの補助：銃は向いている方向の斜めにいる相手も狙う。近接は少し横でも当たる', () => {
+  const world = new World({ seed: 42, wildlife: false });
+  world.now = () => NOON;
+  const p = make(world, 'citizen');
+  const f = field(world, 14);
+  Object.assign(p, { x: f.x, y: f.y, facing: 'right' });
+  const r = world.wildlife.spawn('deer', f.x + 16 * 10, f.y + 16 * 3); // 右に10マス・下に3マス
+  addItem(p.inv, 'rifle', 1);
+  addItem(p.inv, 'ammo', 5);
+  const slot = p.inv.slots.findIndex((s) => s && s.id === 'rifle');
+  const out = world.attack(p.id, 1_000_000, slot);
+  assert.ok(out.all.some((m) => m.t === 'hit' && m.id === r.id), '斜めのシカに当たる');
+  // 後ろの相手は狙わない
+  const back = world.wildlife.spawn('deer', f.x - 16 * 3, f.y);
+  const out2 = world.attack(p.id, 1_010_000, slot);
+  assert.ok(!out2.all.some((m) => m.t === 'hit' && m.id === back.id));
+  // 近接：右向きで、右下に少しずれた相手にも当たる
+  const q = make(world, 'citizen');
+  Object.assign(q, { x: f.x + 14, y: f.y + 9 });
+  const out3 = world.attack(p.id, 1_020_000, -1);
+  assert.ok(out3.all.some((m) => m.t === 'hit' && m.id === q.id));
+});

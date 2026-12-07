@@ -481,10 +481,11 @@ export class WorldScene extends Phaser.Scene {
 
   /** 銃の弾の線と爆発 */
   showShot(m) {
-    const horiz = Math.abs(m.x2 - m.x1) > Math.abs(m.y2 - m.y1);
+    // 弾の線（狙いの補助で斜めにも飛ぶので、回転させて描く）
     const len = Math.max(2, Math.hypot(m.x2 - m.x1, m.y2 - m.y1));
-    const line = this.add.sprite(Math.min(m.x1, m.x2), Math.min(m.y1, m.y2), 'fx-tracer').setOrigin(0, 0);
-    if (line.setScale) line.setScale(horiz ? len / 2 : 0.6, horiz ? 0.6 : len / 2);
+    const line = this.add.sprite(m.x1, m.y1, 'fx-tracer').setOrigin(0, 0.5);
+    if (line.setScale) line.setScale(len / 2, 0.6);
+    if (line.setRotation) line.setRotation(Math.atan2(m.y2 - m.y1, m.x2 - m.x1));
     line.setDepth(1e6);
     this.effects.push({ sprite: line, life: 0.12, max: 0.12 });
     if (m.b) {
@@ -601,15 +602,15 @@ export class WorldScene extends Phaser.Scene {
       terrain: this.terrain, farm: this.farm, stats: this.net ? this.lastStats : this.localStats,
       x: this.state.x, y: this.state.y, facing: this.state.facing, held: this.heldItem(),
     });
-    // 目の前で何かできるときだけ枠を出す
-    const show = !!front.kind;
-    this.cursor.setVisible(show);
-    if (show) this.cursor.setPosition(front.tx * TILE_SIZE, front.ty * TILE_SIZE);
+    // 枠はいつも目の前の1マスに出す（何もできないマスでは薄く）
+    this.cursor.setVisible(true);
+    this.cursor.setPosition(front.tx * TILE_SIZE, front.ty * TILE_SIZE);
+    this.cursorIdle = !front.kind;
     // ボタンの文字：目の前でできること（採集・耕す・種まき・水やり・収穫・飲む・くむ）
     const label = ACTION_LABELS[front.kind] || '採集';
     if (this.ui.act && this.ui.act.textContent !== label) this.ui.act.textContent = label;
     this.cursorFlash = Math.max(0, this.cursorFlash - dt);
-    this.cursor.setAlpha(this.cursorFlash > 0 ? 0.4 : 1);
+    this.cursor.setAlpha(this.cursorFlash > 0 ? 0.4 : this.cursorIdle ? 0.35 : 1);
   }
 
   flashCursor() {
