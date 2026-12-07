@@ -16,6 +16,11 @@ const OBJECTS = {
   [T.BUSH]: { variants: ['bush-0', 'bush-1'] },
   [T.BEACON]: { variants: ['beacon'] },
   [T.TALL_GRASS]: { variants: ['tallgrass-0', 'tallgrass-1'] },
+  [T.WOOD_WALL]: { variants: ['wall-wood'] },
+  [T.STONE_WALL]: { variants: ['wall-stone'] },
+  [T.DOOR]: { variants: ['door'] },
+  [T.WORKBENCH]: { variants: ['workbench'] },
+  [T.CAMPFIRE]: { variants: ['campfire'] },
 };
 
 const LEAF_A = { base: '#3f8f2c', dark: '#2a6a22', deep: '#1c4c18', light: '#5fb03a', hi: '#9ad55c', line: '#173a12' };
@@ -45,6 +50,11 @@ const ART = {
   'crop-carrot-0': () => sprout('#5fae4a'),
   'crop-carrot-1': () => carrot(1),
   'crop-carrot-2': () => carrot(2),
+  'wall-wood': () => wall('wood'),
+  'wall-stone': () => wall('stone'),
+  door: () => door(),
+  workbench: () => workbench(),
+  campfire: () => campfire(),
 };
 
 let registered = false;
@@ -341,6 +351,120 @@ function carrot(stage) {
     p.set(9, 10, '#c96a20');
   }
   p.outline('#1d3d10');
+  return { canvas: p.toCanvas(), baseY };
+}
+
+/** 壁（上から見た天面＋手前の面。高さがあるように見せる） */
+function wall(kind) {
+  const w = 16;
+  const h = 27;
+  const p = new Pixels(w + 2, h);
+  const baseY = h - 2;
+  const o = 1; // 縁取りの分の余白
+  if (kind === 'wood') {
+    // 天面：横板
+    p.rect(o, 1, w, 9, '#b0814e');
+    for (const y of [3, 6]) p.rect(o, y, w, 1, '#8f6538');
+    p.rect(o, 1, w, 1, '#c99a62');
+    p.set(o + 4, 2, '#d2a873'); p.set(o + 11, 5, '#d2a873');
+    // 手前の面：縦板
+    p.rect(o, 10, w, baseY - 10, '#8a5c32');
+    for (const x of [4, 8, 12]) p.rect(o + x, 10, 1, baseY - 10, '#6c4524');
+    p.rect(o, 10, w, 1, '#5a3a1e');
+    p.rect(o, baseY - 2, w, 2, '#5f3d20');
+    p.set(o + 2, 14, '#a3713f'); p.set(o + 6, 18, '#a3713f'); p.set(o + 10, 13, '#a3713f'); p.set(o + 14, 19, '#a3713f');
+    p.set(o + 2, 21, '#4c311a'); p.set(o + 10, 21, '#4c311a');
+  } else {
+    // 天面：石の上面
+    p.rect(o, 1, w, 9, '#a8a39b');
+    p.rect(o, 1, w, 1, '#c6c1b8');
+    for (const [x, y] of [[3, 4], [9, 3], [13, 6], [6, 7]]) p.set(o + x, y, '#8c877f');
+    // 手前の面：石積み
+    p.rect(o, 10, w, baseY - 10, '#85807a');
+    p.rect(o, 10, w, 1, '#5d5954');
+    for (let row = 0; row < 4; row++) {
+      const y = 11 + row * 4;
+      p.rect(o, y + 3, w, 1, '#615d58');
+      const shift = row % 2 ? 4 : 0;
+      for (let x = shift; x < w; x += 8) p.rect(o + x, y, 1, 3, '#615d58');
+      p.rect(o + ((shift + 2) % w), y, 3, 1, '#a19c95');
+      p.rect(o + ((shift + 10) % w), y, 3, 1, '#a19c95');
+    }
+  }
+  p.outline(kind === 'wood' ? '#2e1c0d' : '#2c2a27');
+  return { canvas: p.toCanvas(), baseY };
+}
+
+/** 木の扉（枠つき。通れる） */
+function door() {
+  const w = 16;
+  const h = 27;
+  const p = new Pixels(w + 2, h);
+  const baseY = h - 2;
+  const o = 1;
+  // 枠
+  p.rect(o, 1, w, baseY - 1, '#6c4524');
+  p.rect(o, 1, w, 2, '#8a5c32');
+  // 扉の板
+  p.rect(o + 2, 4, w - 4, baseY - 4, '#a8733f');
+  for (const x of [5, 9]) p.rect(o + x, 4, 1, baseY - 4, '#8a5c32');
+  p.rect(o + 2, 8, w - 4, 1, '#7a5030');
+  p.rect(o + 2, 18, w - 4, 1, '#7a5030');
+  p.rect(o + 2, 4, 1, baseY - 4, '#c08a50');
+  // 取っ手
+  p.rect(o + 11, 13, 2, 2, '#e9c46a');
+  p.set(o + 11, 13, '#fff1b8');
+  p.outline('#2e1c0d');
+  return { canvas: p.toCanvas(), baseY };
+}
+
+/** 作業台 */
+function workbench() {
+  const p = new Pixels(20, 20);
+  const baseY = 17;
+  p.underEllipse(10, baseY, 8, 2, 'rgba(10, 20, 5, 0.3)');
+  // 脚
+  p.rect(3, 9, 2, 8, '#6c4524');
+  p.rect(15, 9, 2, 8, '#5a3a1e');
+  p.rect(3, 13, 14, 1, '#6c4524');
+  // 天板
+  p.rect(1, 5, 18, 5, '#b0814e');
+  p.rect(1, 5, 18, 1, '#c99a62');
+  p.rect(1, 9, 18, 1, '#7a5030');
+  p.rect(7, 5, 1, 4, '#8f6538');
+  p.rect(13, 5, 1, 4, '#8f6538');
+  // 上の道具：のこぎりと金づち
+  p.rect(3, 3, 6, 2, '#b8bcc2');
+  p.rect(3, 4, 6, 1, '#8a8e94');
+  p.rect(9, 3, 2, 2, '#7a5030');
+  p.rect(13, 1, 1, 4, '#7a5030');
+  p.rect(12, 1, 3, 1, '#7d8086');
+  p.outline('#2e1c0d');
+  return { canvas: p.toCanvas(), baseY };
+}
+
+/** 焚き火 */
+function campfire() {
+  const p = new Pixels(18, 18);
+  const baseY = 15;
+  p.underEllipse(9, baseY, 7, 2, 'rgba(10, 20, 5, 0.3)');
+  // 石の輪
+  for (const [x, y] of [[2, 11], [5, 13], [9, 14], [13, 13], [15, 11], [4, 9], [14, 9]]) {
+    p.rect(x, y, 3, 2, '#8e8a84');
+    p.set(x, y, '#b4b0a8');
+  }
+  // 薪
+  p.rect(5, 10, 8, 2, '#7a5030');
+  p.rect(6, 11, 6, 1, '#5a3a1e');
+  p.rect(8, 9, 2, 4, '#6c4524');
+  // 炎
+  p.rect(7, 5, 4, 5, '#f08a24');
+  p.rect(8, 3, 2, 3, '#f6b33a');
+  p.rect(6, 7, 1, 2, '#f08a24');
+  p.rect(11, 6, 1, 3, '#f08a24');
+  p.rect(8, 6, 2, 3, '#ffe27a');
+  p.set(9, 2, '#ffd15a');
+  p.outline('#3a1c0a');
   return { canvas: p.toCanvas(), baseY };
 }
 

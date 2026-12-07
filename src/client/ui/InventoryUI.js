@@ -13,6 +13,12 @@ const NOTICE_TEXT = {
   no_seed: '種がない（草むらを採集すると見つかることがある）',
   no_water: '水がない（川や湖で「くむ」）',
   watered: '水をやった',
+  not_yours: '他の人が置いたものは壊せない',
+  cant_place: 'ここには置けない（人が立っている）',
+  boiled: '海水を煮沸して、飲み水にした',
+  need_bench: '作業台の近くで作ろう',
+  no_materials: '材料が足りない',
+  unknown: '作れない',
   growing: '育っている。明日まで待とう',
 };
 
@@ -24,6 +30,7 @@ export class InventoryUI {
     this.el = el;
     this.slots = [];
     this.onUse = null; // 枠をタップしたとき（食べ物なら食べる）
+    this.selected = -1; // ホットバーで選んでいる枠（手に持っているもの）。-1 は素手
     const toggle = (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -48,7 +55,39 @@ export class InventoryUI {
     if (!this.el.panel.hidden) this.render();
   }
 
-  /** 画面下のホットバー：持ち物の最初の8枠。食べ物はタップで食べる */
+  /** 手に持っているアイテムのid（素手なら null） */
+  get held() {
+    const s = this.selected >= 0 ? this.slots[this.selected] : null;
+    return s ? s.id : null;
+  }
+
+  /**
+   * ホットバーの枠をタップしたとき：
+   * ・別の枠 → その枠を手に持つ
+   * ・選んでいる食べ物の枠 → 食べる
+   * ・選んでいるそれ以外の枠 → 手放す（素手）
+   */
+  tapHotbar(i) {
+    const s = this.slots[i];
+    if (this.selected === i) {
+      if (s && ITEMS[s.id] && ITEMS[s.id].food && this.onUse) this.onUse(i);
+      else this.selected = -1;
+    } else {
+      this.selected = i;
+    }
+    this.renderSelection();
+  }
+
+  renderSelection() {
+    if (!this.hotCells) return;
+    this.hotCells.forEach((cell, i) => cell.classList.toggle('sel', i === this.selected));
+    if (this.el.heldLabel) {
+      const id = this.held;
+      this.el.heldLabel.textContent = id ? itemName(id) : '素手';
+    }
+  }
+
+  /** 画面下のホットバー：持ち物の最初の8枠。タップで手に持つ */
   renderHotbar() {
     const bar = this.el.hotbar;
     if (!bar) return;
@@ -60,8 +99,7 @@ export class InventoryUI {
         cell.addEventListener('pointerdown', (e) => {
           e.preventDefault();
           e.stopPropagation();
-          const s = this.slots[i];
-          if (s && ITEMS[s.id] && ITEMS[s.id].food && this.onUse) this.onUse(i);
+          this.tapHotbar(i);
         });
         bar.append(cell);
         this.hotCells.push(cell);
@@ -82,9 +120,10 @@ export class InventoryUI {
       const n = document.createElement('span');
       n.className = 'n';
       n.textContent = String(s.n);
-      cell.setAttribute('aria-label', `${itemName(s.id)} ${s.n}個${ITEMS[s.id].food ? '（タップで食べる）' : ''}`);
+      cell.setAttribute('aria-label', `${itemName(s.id)} ${s.n}個${ITEMS[s.id].food ? '（選んでもう一度タップで食べる）' : ''}`);
       cell.append(img, n);
     });
+    this.renderSelection();
   }
 
   updateBadge() {
@@ -136,7 +175,7 @@ export class InventoryUI {
       this.toast(`${itemName(item)}をまいた`, itemIconUrl(item));
       return;
     }
-    const warn = ['inv_full', 'not_hungry', 'no_seed', 'no_water', 'salt_water'].includes(code);
+    const warn = ['inv_full', 'not_hungry', 'no_seed', 'no_water', 'salt_water', 'not_yours', 'cant_place', 'need_bench', 'no_materials'].includes(code);
     this.toast(NOTICE_TEXT[code] || code, null, warn);
   }
 

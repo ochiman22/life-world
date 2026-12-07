@@ -11,6 +11,7 @@ import { createInventory, packInventory, addItem } from '../src/shared/inventory
 import { Regrowth, GATHER_COOLDOWN_MS } from '../src/shared/gather.js';
 import { performAction } from '../src/shared/actions.js';
 import { Farm, packCrop } from '../src/shared/farming.js';
+import { craft, nearWorkbench } from '../src/shared/crafting.js';
 import { gameClock } from '../src/shared/time.js';
 import { STARTING_ITEMS } from '../src/shared/items.js';
 import { createStats, tickSurvival, useItem, packStats } from '../src/shared/survival.js';
@@ -31,6 +32,7 @@ export class World {
     this.remaining = new Map(); // 採集中のマスの残り回数
     this.regrowth = new Regrowth();
     this.farm = new Farm();      // 作物と畑
+    this.structures = new Map(); // "x,y" -> {owner, under, below} 置かれた建物（持ち主・置く前の地面）
     this.now = () => Date.now(); // テストで時刻を進められるように
   }
 
@@ -133,6 +135,7 @@ export class World {
       tiles: this.terrain.listOverrides(),
       regrow: this.regrowth.queue.map((r) => ({ ...r })),
       farm: this.farm.serialize(),
+      structures: [...this.structures.entries()],
     };
   }
 
@@ -141,6 +144,7 @@ export class World {
     for (const [tx, ty, v] of data.tiles || []) this.terrain.setTile(tx, ty, v);
     for (const r of data.regrow || []) this.regrowth.schedule(r.tx, r.ty, r.type, r.at);
     this.farm.load(data.farm);
+    for (const [k, v] of data.structures || []) this.structures.set(k, v);
   }
 
   leave(id) {
@@ -185,15 +189,20 @@ export class World {
    * このクラスは通信をしない。self = 本人だけに、all = 全員に送る
    * @returns {{self: object[], all: object[]}}
    */
-  act(id, nowMs) {
+  act(id, nowMs, slot = -1) {
     const out = { self: [], all: [] };
     const p = this.players.get(id);
     if (!p || nowMs - p.lastActAt < GATHER_COOLDOWN_MS) return out;
     p.lastActAt = nowMs;
+    // 手に持っているもの（ホットバーで選んだ枠）。範囲外・空の枠は素手
+    const i = Number.isInteger(slot) && slot >= 0 && slot < p.inv.slots.length ? slot : -1;
+    const held = i >= 0 && p.inv.slots[i] ? p.inv.slots[i].id : null;
     const r = performAction({
-      terrain: this.terrain, farm: this.farm, remaining: this.remaining, inv: p.inv, stats: p.stats,
-      x: p.x, y: p.y, facing: p.facing, day: this.day, rng: this.rng,
+      terrain: this.terrain, farm: this.farm, structures: this.structures, remaining: this.remaining,
+      inv: p.inv, stats: p.stats, x: p.x, y: p.y, facing: p.facing, held, me: p.accountId,
+      day: this.day, rng: this.rng, isOccupied: (tx, ty) => this.someoneOn(tx, ty),
     });
+    for (const [tx, ty] of r.cancelRegrow) this.regrowth.cancel(tx, ty);
     if (r.invChanged) out.self.push({ t: 'inv', s: packInventory(p.inv) });
     for (const g of r.gains) out.self.push({ t: 'gain', i: g.i, n: g.n });
     for (const n of r.notices) out.self.push({ t: 'notice', ...n });
@@ -201,6 +210,15 @@ export class World {
     for (const [x, y, crop] of r.crops) out.all.push({ t: 'crop', x, y, c: packCrop(crop) });
     if (r.regrow) this.regrowth.schedule(r.regrow.tx, r.regrow.ty, r.regrow.type, nowMs + r.regrow.afterSec * 1000);
     return out;
+  }
+
+  /** クラフト。本人に送るメッセージを返す */
+  craft(id, recipeId) {
+    const p = this.players.get(id);
+    if (!p || typeof recipeId !== 'string') return [];
+    const r = craft(p.inv, recipeId, { nearBench: nearWorkbench(this.terrain, p.x, p.y) });
+    if (!r.ok) return [{ t: 'notice', c: r.reason }];
+    return [{ t: 'inv', s: packInventory(p.inv) }, { t: 'gain', i: r.item, n: r.n }];
   }
 
   /** 持ち物を使う（食べる）。本人に送るメッセージを返す */

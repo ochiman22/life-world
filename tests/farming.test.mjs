@@ -25,7 +25,8 @@ function fakeTerrain(tiles = []) {
 function person(terrain, extra = {}) {
   return {
     terrain, farm: new Farm(), remaining: new Map(), inv: createInventory(), stats: createStats(),
-    x: 10 * TILE_SIZE + 8, y: 10 * TILE_SIZE + 8, facing: 'right', day: 100, rng: mulberry32(1), ...extra,
+    x: 10 * TILE_SIZE + 8, y: 10 * TILE_SIZE + 8, facing: 'right', day: 100, rng: mulberry32(1),
+    held: 'hoe', structures: new Map(), ...extra,
   };
 }
 
@@ -55,6 +56,8 @@ test('耕す → 種まき → 水をくむ → 水やり → 日が変わると
   const t = fakeTerrain([[11, 10, T.GRASS], [10, 11, T.RIVER]]);
   const p = person(t);
 
+  // クワを持っていないと耕せない
+  assert.equal(frontAction({ ...p, held: null }).kind, null);
   assert.equal(frontAction(p).kind, 'till');
   assert.deepEqual(performAction(p).tiles, [[11, 10, T.FARMLAND]]);
 
@@ -68,7 +71,7 @@ test('耕す → 種まき → 水をくむ → 水やり → 日が変わると
 
   // 水がないと水やりできない → 川で水をくむ（のどが潤っているとき）
   assert.deepEqual(performAction(p).notices, [{ c: 'no_water' }]);
-  const atRiver = { ...p, facing: 'down' };
+  const atRiver = { ...p, facing: 'down', held: null };
   p.stats.water = 50;
   assert.equal(frontAction(atRiver).kind, 'drink');
   p.stats.water = 100;
@@ -132,13 +135,16 @@ test('サーバー：作物の変化を全員に知らせ、日の変わり目�
   }
   Object.assign(p, { x: spot[0] * 16 + 8, y: spot[1] * 16 + 8, facing: 'right' });
   world.update(now); // 今日を覚える
-  const tilled = world.act(p.id, now);
+  p.inv.slots[5] = { id: 'hoe', n: 1 };
+  assert.deepEqual(world.act(p.id, now, -1).all, []); // 素手では耕せない
+  now += 500;
+  const tilled = world.act(p.id, now, 5);
   assert.deepEqual(tilled.all, [{ t: 'tile', x: spot[0] + 1, y: spot[1], v: T.FARMLAND }]);
   addItem(p.inv, 'seed_wheat', 1);
   addItem(p.inv, 'water', 1);
-  const planted = world.act(p.id, (now += 500));
+  const planted = world.act(p.id, (now += 500), -1);
   assert.deepEqual(planted.all, [{ t: 'crop', x: spot[0] + 1, y: spot[1], c: ['wheat', 0, 0] }]);
-  const watered = world.act(p.id, (now += 500));
+  const watered = world.act(p.id, (now += 500), -1);
   assert.deepEqual(watered.all, [{ t: 'crop', x: spot[0] + 1, y: spot[1], c: ['wheat', 0, 1] }]);
 
   // 翌日になると育った知らせが出る

@@ -19,6 +19,7 @@ import { createInventory, unpackInventory } from '../../shared/inventory.js';
 import { Regrowth, GATHER_COOLDOWN_MS } from '../../shared/gather.js';
 import { frontAction, performAction, ACTION_LABELS } from '../../shared/actions.js';
 import { Farm, unpackCrop } from '../../shared/farming.js';
+import { craft, nearWorkbench } from '../../shared/crafting.js';
 import { gameClock, darkness, phaseName } from '../../shared/time.js';
 import { addItem } from '../../shared/inventory.js';
 import { STARTING_ITEMS } from '../../shared/items.js';
@@ -50,6 +51,7 @@ export class WorldScene extends Phaser.Scene {
     this.controls = data.controls;
     this.ui = data.ui;
     this.invUI = data.invUI;
+    this.craftUI = data.craftUI;
     this.lifeUI = data.lifeUI;
     this.serverUrl = data.serverUrl;
     this.dpr = data.dpr || 1;
@@ -78,6 +80,12 @@ export class WorldScene extends Phaser.Scene {
     this.createCursor();
     if (this.invUI) this.invUI.onUse = (i) => this.useSlot(i);
     if (this.lifeUI) this.lifeUI.onRespawn = () => this.respawn();
+    if (this.craftUI) {
+      this.craftUI.provider = () => (this.inv && this.state
+        ? { inv: this.inv, nearBench: nearWorkbench(this.terrain, this.state.x, this.state.y) } : null);
+      this.craftUI.onCraft = (id) => this.craftItem(id);
+    }
+    this.localStructures = new Map(); // オフライン用：置いた建物
     if (this.ui.worldMap) {
       this.ui.worldMap.provider = () => (this.terrain && this.state ? { terrain: this.terrain, me: this.state } : null);
     }
@@ -188,6 +196,7 @@ export class WorldScene extends Phaser.Scene {
     } else if (msg.t === 'inv') {
       this.inv = unpackInventory(msg.s);
       if (this.invUI) this.invUI.setInventory(this.inv);
+      if (this.craftUI) this.craftUI.refresh();
     } else if (msg.t === 'gain') {
       if (this.invUI) this.invUI.gain(msg.i, msg.n);
     } else if (msg.t === 'notice') {
@@ -241,15 +250,18 @@ export class WorldScene extends Phaser.Scene {
     if (now - this.lastActAt < GATHER_COOLDOWN_MS) return;
     this.lastActAt = now;
     this.flashCursor();
+    const slot = this.invUI ? this.invUI.selected : -1;
     if (this.net) {
-      this.net.act();
+      this.net.act(slot);
       return;
     }
     const r = performAction({
-      terrain: this.terrain, farm: this.farm, remaining: this.localRemaining, inv: this.inv,
-      stats: this.localStats, x: this.state.x, y: this.state.y, facing: this.state.facing,
+      terrain: this.terrain, farm: this.farm, structures: this.localStructures, remaining: this.localRemaining,
+      inv: this.inv, stats: this.localStats, x: this.state.x, y: this.state.y, facing: this.state.facing,
+      held: this.heldItem(), me: 'local', isOccupied: () => false,
       day: gameClock(this.gameNow()).day,
     });
+    for (const [tx, ty] of r.cancelRegrow) this.localRegrowth.cancel(tx, ty);
     if (r.invChanged) this.onEvent({ t: 'inv', s: this.inv.slots.map((x) => (x ? [x.id, x.n] : 0)) });
     for (const g of r.gains) this.onEvent({ t: 'gain', i: g.i, n: g.n });
     for (const n of r.notices) this.onEvent({ t: 'notice', ...n });
@@ -257,6 +269,27 @@ export class WorldScene extends Phaser.Scene {
     for (const [tx, ty] of r.crops) this.chunks.refreshTile(tx, ty);
     if (r.regrow) this.localRegrowth.schedule(r.regrow.tx, r.regrow.ty, r.regrow.type, Date.now() + r.regrow.afterSec * 1000);
     if (this.lifeUI) this.lifeUI.setStats(packStats(this.localStats));
+  }
+
+  /** 手に持っているもの（ホットバーで選んだ枠のアイテム。素手は null） */
+  heldItem() {
+    return this.invUI ? this.invUI.held : null;
+  }
+
+  /** クラフト（オンラインはサーバーに頼む。オフラインは手元で同じルール） */
+  craftItem(recipeId) {
+    if (this.dead) return;
+    if (this.net) {
+      this.net.craft(recipeId);
+      return;
+    }
+    const r = craft(this.inv, recipeId, { nearBench: nearWorkbench(this.terrain, this.state.x, this.state.y) });
+    if (!r.ok) {
+      this.onEvent({ t: 'notice', c: r.reason });
+      return;
+    }
+    this.onEvent({ t: 'inv', s: this.inv.slots.map((x) => (x ? [x.id, x.n] : 0)) });
+    this.onEvent({ t: 'gain', i: r.item, n: r.n });
   }
 
   /** 目の前の採集できるマスに枠を出す */
@@ -280,10 +313,10 @@ export class WorldScene extends Phaser.Scene {
   updateCursor(dt) {
     const front = frontAction({
       terrain: this.terrain, farm: this.farm, stats: this.net ? this.lastStats : this.localStats,
-      x: this.state.x, y: this.state.y, facing: this.state.facing,
+      x: this.state.x, y: this.state.y, facing: this.state.facing, held: this.heldItem(),
     });
-    // 目の前で何かできるときだけ枠を出す（「耕す」は草地ならどこでもできるので枠は出さない）
-    const show = !!front.kind && front.kind !== 'till';
+    // 目の前で何かできるときだけ枠を出す
+    const show = !!front.kind;
     this.cursor.setVisible(show);
     if (show) this.cursor.setPosition(front.tx * TILE_SIZE, front.ty * TILE_SIZE);
     // ボタンの文字：目の前でできること（採集・耕す・種まき・水やり・収穫・飲む・くむ）
@@ -378,7 +411,7 @@ export class WorldScene extends Phaser.Scene {
     if (this.controls.actionHeld) {
       const kind = frontAction({
         terrain: this.terrain, farm: this.farm, stats: this.net ? this.lastStats : this.localStats,
-        x: this.state.x, y: this.state.y, facing: this.state.facing,
+        x: this.state.x, y: this.state.y, facing: this.state.facing, held: this.heldItem(),
       }).kind;
       if (this.heldKind === undefined) this.heldKind = kind;
       if (kind && kind === this.heldKind) this.gather(performance.now());
@@ -420,6 +453,14 @@ export class WorldScene extends Phaser.Scene {
     this.ui.status.dataset.state = this.status;
     this.updatePlace();
     this.updateTime();
+    // 作業台に近づいた・離れたら、開いているクラフト画面を描き直す
+    if (this.craftUI && this.terrain && this.state) {
+      const near = nearWorkbench(this.terrain, this.state.x, this.state.y);
+      if (near !== this.lastNearBench) {
+        this.lastNearBench = near;
+        this.craftUI.refresh();
+      }
+    }
     if (this.ui.minimap && this.state && this.terrain && !this.dead) {
       const others = [...this.remotes.players.values()].map((r) => ({ x: r.sprite.x, y: r.sprite.y, sleeping: r.sleeping }));
       this.ui.minimap.draw(this.terrain, this.state, others);

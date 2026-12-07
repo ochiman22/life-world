@@ -23,9 +23,19 @@ export const T = {
   BEACON: 13,  // 公共拠点の旗（通れない）
   TALL_GRASS: 14, // 草むら（通れる。採集すると草と、ときどき種）
   FARMLAND: 15,   // 耕した土（通れる。種をまける）
+  // ここから下はプレイヤーが置く建物（置いた人だけが壊せる）
+  WOOD_FLOOR: 16, // 木の床（通れる）
+  WOOD_WALL: 17,  // 木の壁（通れない）
+  STONE_WALL: 18, // 石の壁（通れない）
+  DOOR: 19,       // 木の扉（通れる。鍵は「土地と家」で追加）
+  WORKBENCH: 20,  // 作業台（通れない。近くで道具や建材を作れる）
+  CAMPFIRE: 21,   // 焚き火（通れない。海水を煮沸できる）
 };
 
-export const TILE_NAMES = ['深い海', '海', '砂浜', '草原', '森', '木', '岩場', '山', '川', '浅瀬', '岩', '木の実の茂み', '拠点の広場', '拠点の旗', '草むら', '畑'];
+/** プレイヤーが置いた建物のマス */
+export const STRUCTURE_TILES = new Set([T.WOOD_FLOOR, T.WOOD_WALL, T.STONE_WALL, T.DOOR, T.WORKBENCH, T.CAMPFIRE]);
+
+export const TILE_NAMES = ['深い海', '海', '砂浜', '草原', '森', '木', '岩場', '山', '川', '浅瀬', '岩', '木の実の茂み', '拠点の広場', '拠点の旗', '草むら', '畑', '木の床', '木の壁', '石の壁', '木の扉', '作業台', '焚き火'];
 
 /** 水のマスか（海・川・浅瀬）。飲めるかどうかは Terrain.isFreshWater で判定する */
 export function isWaterTile(type) {
@@ -33,7 +43,8 @@ export function isWaterTile(type) {
 }
 
 const SOLID = new Uint8Array(32);
-for (const t of [T.DEEP_SEA, T.SEA, T.TREE, T.MOUNTAIN, T.RIVER, T.BOULDER, T.BUSH, T.BEACON]) SOLID[t] = 1;
+for (const t of [T.DEEP_SEA, T.SEA, T.TREE, T.MOUNTAIN, T.RIVER, T.BOULDER, T.BUSH, T.BEACON,
+  T.WOOD_WALL, T.STONE_WALL, T.WORKBENCH, T.CAMPFIRE]) SOLID[t] = 1;
 
 export function isSolidTile(type) {
   return SOLID[type] === 1;

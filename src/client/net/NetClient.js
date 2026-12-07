@@ -115,9 +115,14 @@ export class NetClient {
     }
   }
 
-  /** 採集する・水を飲む */
-  act() {
-    if (this.joined) this.raw({ t: 'act' });
+  /** 行動ボタン（slot = 手に持っている枠。-1 は素手） */
+  act(slot = -1) {
+    if (this.joined) this.raw({ t: 'act', s: slot });
+  }
+
+  /** クラフト */
+  craft(recipeId) {
+    if (this.joined) this.raw({ t: 'craft', r: recipeId });
   }
 
   /** 持ち物の i 番目を使う（食べる） */

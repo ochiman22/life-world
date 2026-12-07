@@ -71,7 +71,8 @@ test('水を飲むと水分が増える。水辺の前なら「飲む」にな�
   t.tileAt = (x, y) => (x === 11 && y === 10 ? T.RIVER : T.GRASS);
   const at = { terrain: t, stats: s, x: 10 * TILE_SIZE + 8, y: 10 * TILE_SIZE + 8 };
   assert.equal(frontAction({ ...at, facing: 'right' }).kind, 'drink');
-  assert.equal(frontAction({ ...at, facing: 'left' }).kind, 'till'); // 草地の前は「耕す」
+  assert.equal(frontAction({ ...at, facing: 'left' }).kind, null); // 草地の前でも、クワがなければ何もしない
+  assert.equal(frontAction({ ...at, facing: 'left', held: 'hoe' }).kind, 'till');
 });
 
 test('人生の始まりにパンを3つ持っている', () => {

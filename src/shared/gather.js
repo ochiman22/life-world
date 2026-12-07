@@ -84,6 +84,11 @@ export class Regrowth {
     this.queue.push({ tx, ty, type, at: atMs });
   }
 
+  /** そのマスの再生をやめる（耕したり、建物を置いたりしたとき） */
+  cancel(tx, ty) {
+    this.queue = this.queue.filter((r) => r.tx !== tx || r.ty !== ty);
+  }
+
   /**
    * 時間が来たものを元に戻し、戻したマスの一覧を返す
    * @param {(tx:number, ty:number) => boolean} canRestore 人が立っているなら false を返す

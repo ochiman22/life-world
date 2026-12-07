@@ -139,9 +139,11 @@ export async function createServer({
       } else if (msg.t === 'in' && player) {
         world.setInput(player.id, msg.x, msg.y, msg.px, msg.py);
       } else if (msg.t === 'act' && player) {
-        const out = world.act(player.id, Date.now());
+        const out = world.act(player.id, Date.now(), msg.s);
         for (const m of out.self) send(ws, m);
         for (const m of out.all) broadcast(m);
+      } else if (msg.t === 'craft' && player) {
+        for (const m of world.craft(player.id, msg.r)) send(ws, m);
       } else if (msg.t === 'use' && player) {
         for (const m of world.use(player.id, msg.i)) send(ws, m);
       }

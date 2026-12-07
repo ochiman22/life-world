@@ -7,6 +7,7 @@ import { InventoryUI } from './ui/InventoryUI.js';
 import { LifeUI } from './ui/LifeUI.js';
 import { AccountUI } from './ui/AccountUI.js';
 import { Minimap, WorldMap } from './ui/Minimap.js';
+import { CraftUI } from './ui/CraftUI.js';
 
 function start() {
   const errorBox = document.getElementById('error');
@@ -29,6 +30,14 @@ function start() {
     close: document.getElementById('bagClose'),
     toasts: document.getElementById('toasts'),
     hotbar: document.getElementById('hotbar'),
+    heldLabel: document.getElementById('held'),
+  });
+  const craftUI = new CraftUI({
+    button: document.getElementById('craftBtn'),
+    panel: document.getElementById('craft'),
+    list: document.getElementById('craftList'),
+    close: document.getElementById('craftClose'),
+    bench: document.getElementById('craftBench'),
   });
   const minimap = new Minimap(document.getElementById('minimap'));
   const worldMap = new WorldMap({
@@ -101,6 +110,7 @@ function start() {
       worldMap,
     },
     invUI,
+    craftUI,
     lifeUI,
     dpr,
     serverUrl: resolveServerUrl(),

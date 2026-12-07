@@ -181,6 +181,29 @@ function paintTile(p, r, type, tx, ty, terrain, cropAt) {
       paintGrass(p, r, tx, ty, seed, ox, oy);
       break;
 
+    case T.WOOD_FLOOR:
+      // 木の床：横に長い板
+      p(0, 0, 16, 16, '#a8773f');
+      for (const y of [0, 4, 8, 12]) {
+        p(0, y + 3, 16, 1, '#7a5030');
+        p(((y / 4) % 2) * 8 + 3, y, 1, 3, '#8a5c32');
+        p(((y / 4) % 2) * 8 + 11, y, 1, 3, '#8a5c32');
+      }
+      p(0, 0, 16, 1, '#c08a50');
+      p(5, 5, 2, 1, '#c08a50');
+      break;
+
+    case T.WOOD_WALL:
+    case T.STONE_WALL:
+    case T.DOOR:
+    case T.WORKBENCH:
+    case T.CAMPFIRE:
+      // 建物の足元は踏み固めた土（上に物が立つので、ほとんど見えない）
+      p(0, 0, 16, 16, '#6e5236');
+      p(ox, oy, 2, 1, '#5a4129');
+      p((ox + 7) % 14, (oy + 5) % 14, 1, 1, '#836345');
+      break;
+
     case T.FARMLAND: {
       // 耕した土：うね（横の筋）。水をやった作物の土は濡れて濃くなる
       const crop = cropAt(tx, ty);
