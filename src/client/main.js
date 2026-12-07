@@ -2,6 +2,7 @@
 
 import { InputController } from './input/InputController.js';
 import { WorldScene } from './scenes/WorldScene.js';
+import { resolveServerUrl } from './config.js';
 
 function start() {
   const errorBox = document.getElementById('error');
@@ -32,7 +33,11 @@ function start() {
   });
   game.scene.add('World', WorldScene, true, {
     controls,
-    hud: document.getElementById('coords'),
+    ui: {
+      coords: document.getElementById('coords'),
+      status: document.getElementById('status'),
+    },
+    serverUrl: resolveServerUrl(),
   });
 
   // iOS Safari のピンチ拡大・ダブルタップ拡大を止める

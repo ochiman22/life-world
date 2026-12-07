@@ -1,0 +1,104 @@
+// サーバーとの通信（接続・自動再接続・入力の送信）
+
+import { PROTOCOL_VERSION, INPUT_SEND_MS, HEARTBEAT_MS } from '../../shared/protocol.js';
+
+const MIN_SEND_GAP_MS = 50;  // 入力を送る最短間隔（1秒に最大20回）
+const RETRY_MAX_MS = 10000;
+
+export class NetClient {
+  /**
+   * @param {string} url wss://〜/ws
+   * @param {{onWelcome, onSnapshot, onStatus}} handlers
+   */
+  constructor(url, handlers) {
+    this.url = url;
+    this.h = handlers;
+    this.ws = null;
+    this.retryMs = 1000;
+    this.stopped = false;
+    this.joined = false;
+    this.lastSent = { x: 0, y: 0 };
+    this.lastSentAt = 0;
+    this.heartbeat = null;
+  }
+
+  connect() {
+    if (this.stopped) return;
+    this.h.onStatus('connecting');
+    let ws;
+    try {
+      ws = new WebSocket(this.url);
+    } catch {
+      this.scheduleRetry();
+      return;
+    }
+    this.ws = ws;
+    ws.onopen = () => {
+      ws.send(JSON.stringify({ t: 'hello', v: PROTOCOL_VERSION }));
+    };
+    ws.onmessage = (e) => {
+      let msg;
+      try { msg = JSON.parse(e.data); } catch { return; }
+      this.handle(msg);
+    };
+    ws.onclose = () => {
+      this.joined = false;
+      clearInterval(this.heartbeat);
+      if (this.ws === ws) this.ws = null;
+      if (!this.stopped) {
+        this.h.onStatus('reconnecting');
+        this.scheduleRetry();
+      }
+    };
+    ws.onerror = () => { /* onclose で処理する */ };
+  }
+
+  handle(msg) {
+    if (msg.t === 'welcome') {
+      this.joined = true;
+      this.retryMs = 1000;
+      this.lastSent = { x: 0, y: 0 };
+      clearInterval(this.heartbeat);
+      this.heartbeat = setInterval(() => this.raw({ t: 'hb' }), HEARTBEAT_MS);
+      this.h.onStatus('online');
+      this.h.onWelcome(msg);
+    } else if (msg.t === 's') {
+      this.h.onSnapshot(msg);
+    } else if (msg.t === 'full') {
+      this.h.onStatus('full');
+    } else if (msg.t === 'bad_version') {
+      this.stopped = true;
+      this.h.onStatus('bad_version');
+    }
+  }
+
+  scheduleRetry() {
+    const wait = this.retryMs;
+    this.retryMs = Math.min(this.retryMs * 2, RETRY_MAX_MS);
+    setTimeout(() => this.connect(), wait);
+  }
+
+  /** 毎フレーム呼んでよい。変化したときと定期的にだけ実際に送る */
+  sendInput(x, y, now = performance.now()) {
+    if (!this.joined) return;
+    const qx = Math.round(x * 20) / 20;
+    const qy = Math.round(y * 20) / 20;
+    const changed = qx !== this.lastSent.x || qy !== this.lastSent.y;
+    const moving = qx !== 0 || qy !== 0;
+    const gap = now - this.lastSentAt;
+    if (gap < MIN_SEND_GAP_MS) return;
+    if (changed || (moving && gap >= INPUT_SEND_MS)) {
+      this.raw({ t: 'in', x: qx, y: qy });
+      this.lastSent = { x: qx, y: qy };
+      this.lastSentAt = now;
+    }
+  }
+
+  raw(msg) {
+    if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify(msg));
+  }
+
+  get isOnline() {
+    return this.joined;
+  }
+}

@@ -46,6 +46,11 @@
   .tag { background: var(--panel); padding: 5px 10px; border-radius: 6px; white-space: nowrap; }
   .logo { font-weight: 800; letter-spacing: .08em; color: var(--accent); }
   #coords { font-variant-numeric: tabular-nums; }
+  #status::before { content: "●"; margin-right: 5px; color: #9a9a8a; }
+  #status[data-state="online"]::before { color: #7bd88f; }
+  #status[data-state="connecting"]::before, #status[data-state="reconnecting"]::before { color: var(--accent); }
+  #status[data-state="full"]::before, #status[data-state="bad_version"]::before { color: #ef6f5e; }
+  @media (max-width: 420px) { .hud { flex-wrap: wrap; } }
   #help {
     position: fixed; z-index: 4; pointer-events: none; left: 50%; transform: translateX(-50%);
     bottom: calc(env(safe-area-inset-bottom) + 18px); text-align: center;
@@ -67,6 +72,7 @@
 <div class="hud">
   <span class="tag logo">LIFE WORLD</span>
   <span class="tag" id="coords">X -  Y -</span>
+  <span class="tag" id="status" data-state="offline">オフライン</span>
 </div>
 <div id="help">画面をドラッグして移動 ／ PCは WASD・矢印キー</div>
 <div id="error" hidden></div>

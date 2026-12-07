@@ -1,0 +1,87 @@
+// 他のプレイヤーの表示
+// サーバーから1秒に10回届く位置へ、毎フレームなめらかに近づけて描く。
+
+import { codeToFacing } from '../../shared/protocol.js';
+import { createCharacterTextures, charTextureKey, FACINGS, FRAMES } from './characterTextures.js';
+
+const FOLLOW_SPEED = 12;  // 目標位置へ追いつく速さ
+const SNAP_DIST = 64;     // これ以上離れていたら瞬間移動させる
+const WALK_FPS = 8;
+const WALK_CYCLE = [1, 0, 2, 0];
+
+export class RemotePlayers {
+  constructor(scene) {
+    this.scene = scene;
+    this.looks = new Map();   // id -> 外見（見えている間だけ）
+    this.players = new Map(); // id -> {sprite, tx, ty, facing, moving, walk, key}
+  }
+
+  /** サーバーの状態を反映する */
+  applySnapshot(msg) {
+    if (msg.enter) for (const e of msg.enter) this.looks.set(e.id, e.look);
+    if (msg.leave) for (const id of msg.leave) this.remove(id);
+
+    for (const [id, x, y, f, m] of msg.p) {
+      let r = this.players.get(id);
+      if (!r) {
+        const look = this.looks.get(id);
+        if (!look) continue; // 外見がまだ届いていない
+        r = this.add(id, look, x, y);
+      }
+      r.tx = x;
+      r.ty = y;
+      r.facing = codeToFacing(f);
+      r.moving = m === 1;
+    }
+  }
+
+  add(id, look, x, y) {
+    const texId = 'r' + id;
+    createCharacterTextures(this.scene, texId, look);
+    const key = charTextureKey(texId, 'down', 0);
+    const sprite = this.scene.add.sprite(x, y, key).setOrigin(0.5, 15 / 16);
+    const r = { texId, sprite, tx: x, ty: y, facing: 'down', moving: false, walk: 0, key };
+    this.players.set(id, r);
+    return r;
+  }
+
+  remove(id) {
+    const r = this.players.get(id);
+    this.looks.delete(id);
+    if (!r) return;
+    r.sprite.destroy();
+    for (const f of FACINGS) for (const fr of FRAMES) this.scene.textures.remove(charTextureKey(r.texId, f, fr));
+    this.players.delete(id);
+  }
+
+  clear() {
+    for (const id of [...this.players.keys()]) this.remove(id);
+    this.looks.clear();
+  }
+
+  update(dtSec) {
+    const t = Math.min(1, dtSec * FOLLOW_SPEED);
+    for (const r of this.players.values()) {
+      const s = r.sprite;
+      const dx = r.tx - s.x;
+      const dy = r.ty - s.y;
+      if (Math.hypot(dx, dy) > SNAP_DIST) s.setPosition(r.tx, r.ty);
+      else s.setPosition(s.x + dx * t, s.y + dy * t);
+      s.setDepth(s.y);
+
+      let frame = 0;
+      if (r.moving) {
+        r.walk += dtSec;
+        frame = WALK_CYCLE[Math.floor(r.walk * WALK_FPS) % WALK_CYCLE.length];
+      } else {
+        r.walk = 0;
+      }
+      const key = charTextureKey(r.texId, r.facing, frame);
+      if (key !== r.key) { s.setTexture(key); r.key = key; }
+    }
+  }
+
+  get count() {
+    return this.players.size;
+  }
+}

@@ -51,6 +51,16 @@ export class ChunkRenderer {
     this.loaded.set(key, image);
   }
 
+  /** すべてのチャンクを破棄する（ワールドが変わったとき用） */
+  destroy() {
+    for (const [key, image] of this.loaded) {
+      image.destroy();
+      this.scene.textures.remove(key);
+    }
+    this.loaded.clear();
+    this.lastCenter = null;
+  }
+
   get count() {
     return this.loaded.size;
   }

@@ -84,3 +84,12 @@ test('地形の乱数は同じシード・座標なら同じ値', () => {
     assert.ok(v >= 0 && v < 1);
   }
 });
+
+test('接続先の決め方：Render・GitHub Pages・その他', async () => {
+  const { resolveServerUrl } = await import('../src/client/config.js');
+  const loc = (protocol, host) => ({ protocol, host, hostname: host.split(':')[0] });
+  assert.equal(resolveServerUrl(loc('https:', 'life-world.onrender.com')), 'wss://life-world.onrender.com/ws');
+  assert.equal(resolveServerUrl(loc('http:', 'localhost:8080')), 'ws://localhost:8080/ws');
+  assert.equal(resolveServerUrl(loc('https:', 'ochiman22.github.io')), null); // 未設定ならオフライン
+  assert.equal(resolveServerUrl(loc('https:', 'example.com')), null);
+});
