@@ -16,7 +16,10 @@ import { createCharacterTextures, charTextureKey } from '../player/characterText
 import { RemotePlayers } from '../player/RemotePlayers.js';
 import { NetClient } from '../net/NetClient.js';
 import { createInventory, unpackInventory } from '../../shared/inventory.js';
-import { tryGather, gatherTarget, isGatherable, Regrowth, GATHER_COOLDOWN_MS } from '../../shared/gather.js';
+import { tryGather, frontAction, Regrowth, GATHER_COOLDOWN_MS } from '../../shared/gather.js';
+import { addItem } from '../../shared/inventory.js';
+import { STARTING_ITEMS } from '../../shared/items.js';
+import { createStats, tickSurvival, useItem, drink, packStats } from '../../shared/survival.js';
 
 const WALK_FPS = 8;
 const WALK_CYCLE = [1, 0, 2, 0];
@@ -42,6 +45,7 @@ export class WorldScene extends Phaser.Scene {
     this.controls = data.controls;
     this.ui = data.ui;
     this.invUI = data.invUI;
+    this.lifeUI = data.lifeUI;
     this.serverUrl = data.serverUrl;
   }
 
@@ -53,7 +57,10 @@ export class WorldScene extends Phaser.Scene {
     this.remotes = new RemotePlayers(this);
     this.hudTimer = 0;
     this.lastActAt = 0;
+    this.dead = false;
     this.createCursor();
+    if (this.invUI) this.invUI.onUse = (i) => this.useSlot(i);
+    if (this.lifeUI) this.lifeUI.onRespawn = () => this.respawn();
 
     if (this.serverUrl) {
       this.net = new NetClient(this.serverUrl, {
@@ -63,26 +70,39 @@ export class WorldScene extends Phaser.Scene {
         }, m.n),
         onSnapshot: (m) => this.onSnapshot(m),
         onEvent: (m) => this.onEvent(m),
+        onDead: (m) => this.die(m.cause, m.lived),
         onStatus: (s) => this.setStatus(s),
       });
       this.net.connect();
     } else {
-      const seed = randomSeed();
-      const spawn = pickSpawnPoint(Math.random, new Terrain(seed));
-      this.startWorld({
-        id: 'local', seed, x: spawn.x, y: spawn.y, facing: 'down', look: randomAppearance(),
-        tiles: [], inv: createInventory(),
-      }, 1);
       // オフライン用：採集の残り回数と、資源の再生
       this.localRemaining = new Map();
       this.localRegrowth = new Regrowth();
+      this.startLocalLife(randomSeed(), []);
     }
     this.scale.on('resize', this.applyZoom, this);
     this.events.once('shutdown', () => this.scale.off('resize', this.applyZoom, this));
   }
 
-  /** ワールドを始める（再接続したときは作り直す） */
+  /** オフライン：新しい人生を始める（地形はそのまま） */
+  startLocalLife(seed, tiles) {
+    const spawn = pickSpawnPoint(Math.random, new Terrain(seed));
+    const inv = createInventory();
+    for (const [id, n] of STARTING_ITEMS) addItem(inv, id, n);
+    this.localStats = createStats();
+    this.bornAt = Date.now();
+    this.startWorld({
+      id: 'local', seed, x: spawn.x, y: spawn.y, facing: 'down', look: randomAppearance(), tiles, inv,
+    }, 1);
+  }
+
+  /** ワールドを始める（再接続・新しい人生のときは作り直す） */
   startWorld(info, count) {
+    this.dead = false;
+    if (this.lifeUI) {
+      this.lifeUI.hideDeath();
+      this.lifeUI.setStats(this.localStats ? packStats(this.localStats) : [100, 100, 100]);
+    }
     this.remotes.clear();
     this.serverPos = null;
     this.onlineCount = count;
@@ -99,7 +119,7 @@ export class WorldScene extends Phaser.Scene {
       cam.startFollow(this.player, true);
       this.applyZoom();
     } else {
-      this.player.setTexture(this.currentTexture).setPosition(info.x, info.y);
+      this.player.setTexture(this.currentTexture).setPosition(info.x, info.y).setVisible(true);
     }
 
     // サーバーと同じシードから同じ地形を作り、採集などで変わったマスを反映する
@@ -118,6 +138,7 @@ export class WorldScene extends Phaser.Scene {
     if (!this.started) return;
     this.onlineCount = msg.n;
     this.serverPos = { x: msg.you[0], y: msg.you[1], moving: msg.you[3] === 1 };
+    if (msg.st && this.lifeUI) this.lifeUI.setStats(msg.st, (t) => this.invUI && this.invUI.toast(t, null, true));
     this.remotes.applySnapshot(msg);
   }
 
@@ -133,17 +154,63 @@ export class WorldScene extends Phaser.Scene {
     } else if (msg.t === 'gain') {
       if (this.invUI) this.invUI.gain(msg.i, msg.n);
     } else if (msg.t === 'notice') {
-      if (this.invUI) this.invUI.notice(msg.c);
+      if (this.invUI) this.invUI.notice(msg.c, msg.i);
     }
   }
 
-  /** 採集する（オンラインはサーバーに頼む。オフラインは手元で同じルールを使う） */
+  /** 死亡した：その人生の持ち物はすべて失われる */
+  die(cause, livedSec) {
+    this.dead = true;
+    this.player.setVisible(false);
+    this.cursor.setVisible(false);
+    this.inv = createInventory();
+    if (this.invUI) {
+      this.invUI.setInventory(this.inv);
+      this.invUI.setOpen(false);
+    }
+    if (this.lifeUI) {
+      this.lifeUI.setStats([0, 0, 0]);
+      this.lifeUI.showDeath(cause, livedSec);
+    }
+  }
+
+  /** 「新しい人生を始める」 */
+  respawn() {
+    if (!this.dead) return;
+    if (this.net) this.net.respawn();
+    else this.startLocalLife(this.terrain.seed, this.terrain.listOverrides());
+  }
+
+  /** 持ち物を使う（食べる） */
+  useSlot(index) {
+    if (this.dead) return;
+    if (this.net) {
+      this.net.use(index);
+      return;
+    }
+    const r = useItem(this.inv, index, this.localStats);
+    if (!r.ok) {
+      if (r.reason === 'not_hungry') this.onEvent({ t: 'notice', c: 'not_hungry' });
+      return;
+    }
+    this.onEvent({ t: 'inv', s: this.inv.slots.map((x) => (x ? [x.id, x.n] : 0)) });
+    this.onEvent({ t: 'notice', c: 'ate', i: r.item });
+    this.lifeUI.setStats(packStats(this.localStats));
+  }
+
+  /** 採集する・水を飲む（オンラインはサーバーに頼む。オフラインは手元で同じルールを使う） */
   gather(now) {
     if (now - this.lastActAt < GATHER_COOLDOWN_MS) return;
     this.lastActAt = now;
     this.flashCursor();
     if (this.net) {
       this.net.act();
+      return;
+    }
+    const front = frontAction(this.terrain, this.state.x, this.state.y, this.state.facing);
+    if (front && front.kind === 'drink') {
+      drink(this.localStats);
+      this.onEvent({ t: 'notice', c: 'drank' });
       return;
     }
     const r = tryGather({
@@ -181,10 +248,12 @@ export class WorldScene extends Phaser.Scene {
   }
 
   updateCursor(dt) {
-    const { tx, ty } = gatherTarget(this.state.x, this.state.y, this.state.facing);
-    const show = isGatherable(this.terrain.tileAt(tx, ty));
-    this.cursor.setVisible(show);
-    if (show) this.cursor.setPosition(tx * TILE_SIZE, ty * TILE_SIZE);
+    const front = frontAction(this.terrain, this.state.x, this.state.y, this.state.facing);
+    this.cursor.setVisible(!!front);
+    if (front) this.cursor.setPosition(front.tx * TILE_SIZE, front.ty * TILE_SIZE);
+    // ボタンの文字：水の前なら「飲む」
+    const label = front && front.kind === 'drink' ? '飲む' : '採集';
+    if (this.ui.act && this.ui.act.textContent !== label) this.ui.act.textContent = label;
     this.cursorFlash = Math.max(0, this.cursorFlash - dt);
     this.cursor.setAlpha(this.cursorFlash > 0 ? 0.4 : 1);
   }
@@ -227,6 +296,19 @@ export class WorldScene extends Phaser.Scene {
   update(_time, delta) {
     if (!this.started) return;
     const dt = delta / 1000;
+    if (this.dead) {
+      this.remotes.update(dt);
+      return;
+    }
+    // オフライン：生存の数値を手元で計算する
+    if (!this.net && this.localStats) {
+      const cause = tickSurvival(this.localStats, dt);
+      this.lifeUI.setStats(packStats(this.localStats), (t) => this.invUI.toast(t, null, true));
+      if (cause) {
+        this.die(cause, Math.round((Date.now() - this.bornAt) / 1000));
+        return;
+      }
+    }
     const input = this.controls.getVector();
     if (this.net) {
       this.net.sendInput(input.x, input.y);

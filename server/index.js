@@ -46,8 +46,27 @@ export function createServer({ port = PORT, world = new World(), log = console.l
     for (const ws of clients.values()) if (ws.readyState === 1) ws.send(text);
   };
 
+  /** 新しい人生を始める（最初の参加と、死亡後の「新しい人生」で使う） */
+  const startLife = (ws) => {
+    const player = world.join();
+    if (!player) { send(ws, { t: 'full' }); ws.close(); return; }
+    ws.player = player;
+    clients.set(player.id, ws);
+    send(ws, {
+      t: 'welcome',
+      id: player.id,
+      seed: world.seed,
+      you: { x: player.x, y: player.y, f: facingToCode(player.facing), look: player.look },
+      n: world.count,
+      tiles: world.terrain.listOverrides(),
+      inv: packInventory(player.inv),
+    });
+    log(`join ${player.id} (${world.count}人)`);
+  };
+
   wss.on('connection', (ws) => {
-    let player = null;
+    ws.player = null;    // 今生きているキャラクター（死亡中は null）
+    ws.greeted = false;  // あいさつ（バージョン確認）済みか
     let msgCount = 0;
     let msgWindow = Date.now();
     ws.isAlive = true;
@@ -63,49 +82,54 @@ export function createServer({ port = PORT, world = new World(), log = console.l
       let msg;
       try { msg = JSON.parse(data.toString()); } catch { return; }
       if (!msg || typeof msg.t !== 'string') return;
+      const player = ws.player;
 
-      if (msg.t === 'hello' && !player) {
+      if (msg.t === 'hello' && !ws.greeted) {
         if (msg.v !== PROTOCOL_VERSION) { send(ws, { t: 'bad_version' }); ws.close(); return; }
-        player = world.join();
-        if (!player) { send(ws, { t: 'full' }); ws.close(); return; }
-        clients.set(player.id, ws);
-        send(ws, {
-          t: 'welcome',
-          id: player.id,
-          seed: world.seed,
-          you: { x: player.x, y: player.y, f: facingToCode(player.facing), look: player.look },
-          n: world.count,
-          tiles: world.terrain.listOverrides(),
-          inv: packInventory(player.inv),
-        });
-        log(`join ${player.id} (${world.count}人)`);
+        ws.greeted = true;
+        startLife(ws);
+      } else if (msg.t === 'respawn' && ws.greeted && !player) {
+        startLife(ws);
       } else if (msg.t === 'in' && player) {
         world.setInput(player.id, msg.x, msg.y);
       } else if (msg.t === 'act' && player) {
         const out = world.act(player.id, Date.now());
         for (const m of out.self) send(ws, m);
         for (const m of out.all) broadcast(m);
+      } else if (msg.t === 'use' && player) {
+        for (const m of world.use(player.id, msg.i)) send(ws, m);
       }
       // 'hb' は受け取るだけでよい（接続が生きていることがわかる）
     });
 
     ws.on('close', () => {
+      const player = ws.player;
       if (!player) return;
       // 試作: 切断したら即退出。安全地帯でのログアウト・放置時の扱いは保存機能（第2期）で実装
       world.leave(player.id);
       clients.delete(player.id);
+      ws.player = null;
       log(`leave ${player.id} (${world.count}人)`);
     });
     ws.on('error', () => {});
   });
 
-  // 位置の計算
+  // 位置と生存の数値の計算
   const tickMs = 1000 / TICK_RATE;
   let last = performance.now();
   const tickTimer = setInterval(() => {
     const now = performance.now();
-    world.tick((now - last) / 1000);
+    const deaths = world.tick((now - last) / 1000);
     last = now;
+    for (const d of deaths) {
+      const ws = clients.get(d.id);
+      clients.delete(d.id);
+      if (ws) {
+        ws.player = null;
+        send(ws, { t: 'dead', cause: d.cause, lived: d.livedSec });
+      }
+      log(`death ${d.id} ${d.cause} (${world.count}人)`);
+    }
     for (const m of world.update(Date.now())) broadcast(m);
   }, tickMs);
 

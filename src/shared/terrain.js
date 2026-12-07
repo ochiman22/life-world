@@ -17,12 +17,18 @@ export const T = {
   RIVER: 8,    // 川（通れない）
   FORD: 9,     // 浅瀬（川を渡れる場所）
   BOULDER: 10, // 岩（通れない。砕いて石にする）
+  BUSH: 11,    // 木の実の茂み（通れない。木の実が取れる）
 };
 
-export const TILE_NAMES = ['深い海', '海', '砂浜', '草原', '森', '木', '岩場', '山', '川', '浅瀬', '岩'];
+export const TILE_NAMES = ['深い海', '海', '砂浜', '草原', '森', '木', '岩場', '山', '川', '浅瀬', '岩', '木の実の茂み'];
+
+/** 飲める水か（仮：今は海も含めてすべて飲める） */
+export function isWaterTile(type) {
+  return type === T.DEEP_SEA || type === T.SEA || type === T.RIVER || type === T.FORD;
+}
 
 const SOLID = new Uint8Array(16);
-for (const t of [T.DEEP_SEA, T.SEA, T.TREE, T.MOUNTAIN, T.RIVER, T.BOULDER]) SOLID[t] = 1;
+for (const t of [T.DEEP_SEA, T.SEA, T.TREE, T.MOUNTAIN, T.RIVER, T.BOULDER, T.BUSH]) SOLID[t] = 1;
 
 export function isSolidTile(type) {
   return SOLID[type] === 1;
@@ -68,7 +74,9 @@ export function generateTile(tx, ty, seed) {
   if (m > 0.57) {
     return rand01(tx, ty, seed + 127) < 0.42 ? T.TREE : T.FOREST;
   }
-  return T.GRASS;
+  // 草原：ところどころに木の実の茂み（森の近くほど多い）
+  const bushChance = m > 0.5 ? 0.03 : 0.012;
+  return rand01(tx, ty, seed + 149) < bushChance ? T.BUSH : T.GRASS;
 }
 
 export class Terrain {

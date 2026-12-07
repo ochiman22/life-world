@@ -8,7 +8,7 @@ const RETRY_MAX_MS = 10000;
 export class NetClient {
   /**
    * @param {string} url wss://〜/ws
-   * @param {{onWelcome, onSnapshot, onStatus, onEvent}} handlers
+   * @param {{onWelcome, onSnapshot, onStatus, onEvent, onDead}} handlers
    */
   constructor(url, handlers) {
     this.url = url;
@@ -66,6 +66,8 @@ export class NetClient {
       this.h.onSnapshot(msg);
     } else if (msg.t === 'tile' || msg.t === 'inv' || msg.t === 'gain' || msg.t === 'notice') {
       this.h.onEvent(msg);
+    } else if (msg.t === 'dead') {
+      this.h.onDead(msg);
     } else if (msg.t === 'full') {
       this.h.onStatus('full');
     } else if (msg.t === 'bad_version') {
@@ -96,9 +98,19 @@ export class NetClient {
     }
   }
 
-  /** 採集する */
+  /** 採集する・水を飲む */
   act() {
     if (this.joined) this.raw({ t: 'act' });
+  }
+
+  /** 持ち物の i 番目を使う（食べる） */
+  use(i) {
+    if (this.joined) this.raw({ t: 'use', i });
+  }
+
+  /** 死亡後、新しい人生を始める */
+  respawn() {
+    this.raw({ t: 'respawn' });
   }
 
   raw(msg) {

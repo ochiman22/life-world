@@ -7,8 +7,10 @@ import { pickSpawnPoint } from '../src/shared/spawn.js';
 import { randomAppearance } from '../src/shared/appearance.js';
 import { randomSeed } from '../src/shared/random.js';
 import { Terrain, FOOT_HALF_W, FOOT_UP, FOOT_DOWN } from '../src/shared/terrain.js';
-import { createInventory, packInventory } from '../src/shared/inventory.js';
-import { tryGather, Regrowth, GATHER_COOLDOWN_MS } from '../src/shared/gather.js';
+import { createInventory, packInventory, addItem } from '../src/shared/inventory.js';
+import { tryGather, frontAction, Regrowth, GATHER_COOLDOWN_MS } from '../src/shared/gather.js';
+import { STARTING_ITEMS } from '../src/shared/items.js';
+import { createStats, tickSurvival, useItem, drink, packStats } from '../src/shared/survival.js';
 import { MAX_PLAYERS, VIEW_TILES, facingToCode } from '../src/shared/protocol.js';
 
 const VIEW_PX = VIEW_TILES * TILE_SIZE;
@@ -47,8 +49,11 @@ export class World {
       input: { x: 0, y: 0 },
       visible: new Set(), // このプレイヤーに見えている他プレイヤーのid
       inv: createInventory(),
+      stats: createStats(),
+      bornAt: Date.now(),
       lastActAt: 0,
     };
+    for (const [id, n] of STARTING_ITEMS) addItem(player.inv, id, n);
     this.players.set(player.id, player);
     return player;
   }
@@ -78,6 +83,12 @@ export class World {
     const p = this.players.get(id);
     if (!p || nowMs - p.lastActAt < GATHER_COOLDOWN_MS) return out;
     p.lastActAt = nowMs;
+    const front = frontAction(this.terrain, p.x, p.y, p.facing);
+    if (front && front.kind === 'drink') {
+      drink(p.stats);
+      out.self.push({ t: 'notice', c: 'drank' });
+      return out;
+    }
     const r = tryGather({ terrain: this.terrain, remaining: this.remaining, inv: p.inv, x: p.x, y: p.y, facing: p.facing });
     if (!r.ok) {
       if (r.reason === 'full') out.self.push({ t: 'notice', c: 'inv_full' });
@@ -89,6 +100,15 @@ export class World {
       this.regrowth.schedule(r.tx, r.ty, r.oldType, nowMs + r.rule.regrowSec * 1000);
     }
     return out;
+  }
+
+  /** 持ち物を使う（食べる）。本人に送るメッセージを返す */
+  use(id, index) {
+    const p = this.players.get(id);
+    if (!p || !Number.isInteger(index) || index < 0 || index >= p.inv.slots.length) return [];
+    const r = useItem(p.inv, index, p.stats);
+    if (!r.ok) return r.reason === 'not_hungry' ? [{ t: 'notice', c: 'not_hungry' }] : [];
+    return [{ t: 'inv', s: packInventory(p.inv) }, { t: 'notice', c: 'ate', i: r.item }];
   }
 
   /** 時間で起きること（資源の再生）。全員に送るメッセージを返す */
@@ -109,15 +129,26 @@ export class World {
     return false;
   }
 
-  /** 全員の位置を dtSec 秒だけ進める */
+  /**
+   * 全員の位置と生存の数値を dtSec 秒だけ進める
+   * @returns {Array<{id, cause, livedSec}>} この間に死亡したプレイヤー（ワールドからは取り除かれる）
+   */
   tick(dtSec) {
+    const deaths = [];
     for (const p of this.players.values()) {
+      const cause = tickSurvival(p.stats, dtSec);
+      if (cause) {
+        deaths.push({ id: p.id, cause, livedSec: Math.round((Date.now() - p.bornAt) / 1000) });
+        continue;
+      }
       const next = stepMovement(p, p.input, dtSec, this.terrain);
       p.x = next.x;
       p.y = next.y;
       p.facing = next.facing;
       p.moving = next.moving;
     }
+    for (const d of deaths) this.leave(d.id); // 死亡：その人生の持ち物はすべて失われる
+    return deaths;
   }
 
   /**
@@ -153,6 +184,7 @@ export class World {
       const msg = {
         t: 's',
         you: [round1(me.x), round1(me.y), facingToCode(me.facing), me.moving ? 1 : 0],
+        st: packStats(me.stats),
         p: rows,
         n: this.players.size,
       };

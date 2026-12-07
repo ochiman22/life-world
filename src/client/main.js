@@ -4,6 +4,7 @@ import { InputController } from './input/InputController.js';
 import { WorldScene } from './scenes/WorldScene.js';
 import { resolveServerUrl } from './config.js';
 import { InventoryUI } from './ui/InventoryUI.js';
+import { LifeUI } from './ui/LifeUI.js';
 
 function start() {
   const errorBox = document.getElementById('error');
@@ -27,6 +28,16 @@ function start() {
     toasts: document.getElementById('toasts'),
   });
 
+  const lifeUI = new LifeUI({
+    hp: document.getElementById('barHp'),
+    food: document.getElementById('barFood'),
+    water: document.getElementById('barWater'),
+    death: document.getElementById('death'),
+    cause: document.getElementById('deathCause'),
+    lived: document.getElementById('deathLived'),
+    respawn: document.getElementById('respawn'),
+  });
+
   const game = new Phaser.Game({
     type: Phaser.AUTO,
     parent: 'game',
@@ -45,8 +56,10 @@ function start() {
     ui: {
       coords: document.getElementById('coords'),
       status: document.getElementById('status'),
+      act: document.getElementById('act'),
     },
     invUI,
+    lifeUI,
     serverUrl: resolveServerUrl(),
   });
 

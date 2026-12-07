@@ -91,6 +91,11 @@ function paintTile(p, r, type, tx, ty, terrain) {
       paintRocky(p, r, ox, oy);
       break;
 
+    case T.BUSH:
+      paintGrass(p, r, tx, ty, seed, ox, oy);
+      paintBush(p, r);
+      break;
+
     case T.BOULDER:
       paintRocky(p, r, ox, oy);
       paintBoulder(p, r);
@@ -160,6 +165,22 @@ function paintRocky(p, r, ox, oy) {
   p((ox + 6) % 13 + 1, (oy + 5) % 13 + 1, 3, 2, C.rockyDark);
   p((ox + 6) % 13 + 1, (oy + 5) % 13 + 1, 2, 1, C.rockyLight);
   if (r(3) < 0.3) p((ox + 9) % 14 + 1, (oy + 10) % 14 + 1, 1, 2, C.grassDark);
+}
+
+function paintBush(p, r) {
+  p(2, 13, 12, 2, 'rgba(0,0,0,0.25)');
+  p(3, 5, 10, 8, '#3f8a3a');
+  p(2, 7, 12, 5, '#3f8a3a');
+  p(4, 4, 8, 1, '#4f9c45');
+  p(3, 11, 10, 2, '#2f6d2c');
+  p(4, 5, 3, 2, '#5fae52');
+  // 木の実
+  const dots = [[4, 8], [9, 6], [7, 10], [11, 9], [6, 6]];
+  const shift = Math.floor(r(8) * 2);
+  for (const [x, y] of dots) {
+    p(x + shift, y, 2, 2, '#c93448');
+    p(x + shift, y, 1, 1, '#f39aa6');
+  }
 }
 
 function paintBoulder(p, r) {

@@ -3,13 +3,14 @@
 // 取り尽くすとマスが変わり（木→森の地面、岩→岩場）、しばらくすると元に戻る。
 
 import { TILE_SIZE } from './constants.js';
-import { T } from './terrain.js';
+import { T, isWaterTile } from './terrain.js';
 import { addItem, spaceFor } from './inventory.js';
 
 // 仮の値：採集できる回数・再生までの秒数
 export const GATHERABLE = {
   [T.TREE]: { item: 'wood', yields: 3, after: T.FOREST, regrowSec: 600 },
   [T.BOULDER]: { item: 'stone', yields: 3, after: T.ROCKY, regrowSec: 900 },
+  [T.BUSH]: { item: 'berry', yields: 2, after: T.GRASS, regrowSec: 300 },
 };
 
 export const GATHER_COOLDOWN_MS = 400; // 採集1回の間隔
@@ -27,6 +28,15 @@ export function gatherTarget(x, y, facing) {
 
 export function isGatherable(type) {
   return Object.prototype.hasOwnProperty.call(GATHERABLE, type);
+}
+
+/** 目の前のマスで何ができるか：'gather'（採集）・'drink'（水を飲む）・null */
+export function frontAction(terrain, x, y, facing) {
+  const { tx, ty } = gatherTarget(x, y, facing);
+  const type = terrain.tileAt(tx, ty);
+  if (isGatherable(type)) return { kind: 'gather', tx, ty };
+  if (isWaterTile(type)) return { kind: 'drink', tx, ty };
+  return null;
 }
 
 /**

@@ -1,10 +1,12 @@
 // 持ち物の画面と、アイテムを得たときのお知らせ表示
 
-import { itemName } from '../../shared/items.js';
+import { ITEMS, itemName } from '../../shared/items.js';
 import { itemIconUrl } from './itemIcons.js';
 
 const NOTICE_TEXT = {
   inv_full: '持ち物がいっぱいです',
+  drank: '水を飲んだ',
+  not_hungry: 'お腹はいっぱいです',
 };
 
 export class InventoryUI {
@@ -14,6 +16,7 @@ export class InventoryUI {
   constructor(el) {
     this.el = el;
     this.slots = [];
+    this.onUse = null; // 枠をタップしたとき（食べ物なら食べる）
     const toggle = (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -45,10 +48,20 @@ export class InventoryUI {
   render() {
     const grid = this.el.grid;
     grid.textContent = '';
-    for (const s of this.slots) {
+    this.slots.forEach((s, index) => {
       const cell = document.createElement('div');
       cell.className = 'slot';
       if (s) {
+        const def = ITEMS[s.id];
+        if (def && def.food) {
+          cell.classList.add('usable');
+          cell.setAttribute('role', 'button');
+          cell.setAttribute('aria-label', `${itemName(s.id)}を食べる`);
+          cell.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            if (this.onUse) this.onUse(index);
+          });
+        }
         const img = document.createElement('img');
         img.src = itemIconUrl(s.id);
         img.alt = itemName(s.id);
@@ -59,7 +72,7 @@ export class InventoryUI {
         cell.append(img, n);
       }
       grid.append(cell);
-    }
+    });
   }
 
   /** アイテムを得たときの小さな表示 */
@@ -67,8 +80,12 @@ export class InventoryUI {
     this.toast(`+${n} ${itemName(id)}`, itemIconUrl(id));
   }
 
-  notice(code) {
-    this.toast(NOTICE_TEXT[code] || code, null, true);
+  notice(code, item) {
+    if (code === 'ate') {
+      this.toast(`${itemName(item)}を食べた`, itemIconUrl(item));
+      return;
+    }
+    this.toast(NOTICE_TEXT[code] || code, null, code === 'inv_full' || code === 'not_hungry');
   }
 
   toast(text, icon, warn = false) {
